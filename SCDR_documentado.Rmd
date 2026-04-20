@@ -1,0 +1,5147 @@
+---
+title: "Evaluación de impacto para la atención de LLA en la población infantil de
+  la CDMX (1998-2024)"
+author: "JHONATAN GAONA"
+date: "`r Sys.Date()`"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r}
+# ------------------------------------------------------------------------------
+# Configuración global de knitr: muestra código, suprime advertencias/mensajes
+# y desactiva caché de resultados.
+# ------------------------------------------------------------------------------
+knitr::opts_chunk$set(
+  echo = TRUE,        # muestra el código en la salida
+  warning = FALSE,    # suprime advertencias
+  message = FALSE,    # suprime mensajes de carga
+  cache = FALSE       # desactiva caché entre ejecuciones
+)
+```
+
+# BLOQUE 0:DATASETS
+
+**1. Encuesta de defunciones registradas (EDR)**
+
+Se importa desde la subcarpeta localizada en el ordenador la Encuesta de Defunciones Registradas publicadas al 2024 por parte del [INEGI](https://www.inegi.org.mx/programas/edr/)
+
+```{r setup, include=FALSE}
+# ------------------------------------------------------------------------------
+# Establece el directorio raíz del proyecto.
+# >> RUTA LOCAL: modificar según la ubicación de los archivos .dbf de la EDR.
+# ------------------------------------------------------------------------------
+knitr::opts_knit$set(root.dir = "/Users/jhonatangaona/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/EDR/DEFUN")
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Lee y concatena todos los archivos .dbf de la EDR en un único dataframe.
+# >> RUTA LOCAL: file_path debe coincidir con el directorio raíz (chunk previo).
+# ------------------------------------------------------------------------------
+library(plyr)      # funciones de partición y combinación (ldply)
+library(foreign)   # lectura de formatos externos (.dbf)
+
+# ruta al directorio con los archivos .dbf de la EDR
+file_path <- "/Users/jhonatangaona/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/EDR/DEFUN"
+
+# lista de archivos .dbf encontrados en la ruta
+dbf_files <- list.files(path = file_path, 
+                        pattern = "\\.dbf$", 
+                        full.names = TRUE)
+
+# lectura y concatenación de todos los .dbf en un solo dataframe
+dataset <- ldply(dbf_files, read.dbf)
+```
+
+Los atributos que permanecen a lo largo de los ciclos publicados, con su correspondiente modificación en la codificación son:
+
++ Escolaridad: 1990-2003, 2004-2011, 2012-2023
++ Lugar de ocurrencia: 1990-2002,2003, 2004-2011, 2012-2023,
++ Derechohabiente: 1990-2003, 2004-2011, 2012-2017, 2018-2021, 2022-2023
++ sitio de ocurrencia: 1990-2003, 2004-2023
++ causa de defunción: 1990-1997 (2040), 1998-2023 (c910)
+
+```{r}
+# Imprime los nombres de columna del dataset consolidado.
+colnames(dataset)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Selecciona 14 columnas por posición numérica del dataset consolidado.
+# >> PARÁMETRO: posiciones c(3,4,...,49) — ajustar si cambia la estructura de
+#    columnas entre ciclos de la EDR.
+# ------------------------------------------------------------------------------
+
+# subconjunto de 14 atributos de interés
+df<-dataset[,c(3,4,5,8,10,12,13,14,21,27,28,32,42,49)]
+
+# verificación de columnas seleccionadas
+colnames(df)
+```
+
+```{r}
+str(df)
+```
+
+**2. Catálogo Único de Claves de Áreas Geoestadísticas Estatales, Municipales y Localidades.**
+
+Importamos un catalogo de entidades federativas proporcionado por el INEGI para poder realizar una relación de códigos con sus respectivos nombres.
+```{r}
+# ------------------------------------------------------------------------------
+# Importa el catálogo de entidades federativas del INEGI. Transforma claves a
+# numérico, selecciona columnas de interés y elimina duplicados.
+# >> RUTA LOCAL: archivo AGEEML_INEGI.xlsx.
+# >> PARÁMETRO: skip = 3 (filas de encabezado del catálogo original).
+# ------------------------------------------------------------------------------
+library(readxl)  # lectura de archivos Excel
+
+# lectura del catálogo con omisión de 3 filas de encabezado
+AGEEML_INEGI <- read_excel("~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/INEGI/AGEEML_INEGI.xlsx", 
+    skip = 3)
+
+# conversión de clave de entidad a numérico
+AGEEML_INEGI$CVE_ENT<-as.numeric(AGEEML_INEGI$CVE_ENT)
+
+# selección de columnas: clave y abreviatura
+AGEEML_INEGI<-AGEEML_INEGI[,c(2,4)]
+
+# eliminación de registros duplicados
+AGEEML_INEGI<-AGEEML_INEGI[!duplicated(AGEEML_INEGI), ]
+
+# renombrar columna de clave a "Entidad"
+names(AGEEML_INEGI)[1] <- "Entidad"
+
+# inspección del catálogo resultante
+head(AGEEML_INEGI)
+```
+
+**3. Catálogo Único de Claves de Áreas Geoestadísticas Estatales, Municipales y Localidades.**
+
+Importamos un catalogo de municipios proporcionado por el INEGI para poder realizar una relación de códigos con sus respectivos nombres.
+```{r}
+# ------------------------------------------------------------------------------
+# Importa el catálogo de municipios del INEGI, filtrado para la CDMX
+# (CVE_ENT == 9). Selecciona clave y nombre del municipio.
+# >> RUTA LOCAL: archivo AGEEML_M_INEGI.xlsx.
+# >> PARÁMETRO: skip = 3, filtro CVE_ENT == 9.
+# ------------------------------------------------------------------------------
+
+# lectura del catálogo con omisión de 3 filas de encabezado
+AGEEMLM_INEGI <- read_excel("~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/INEGI/AGEEML_M_INEGI.xlsx", 
+    skip = 3)
+
+# conversión de claves a numérico
+AGEEMLM_INEGI$CVE_ENT<-as.numeric(AGEEMLM_INEGI$CVE_ENT)
+AGEEMLM_INEGI$CVE_MUN<-as.numeric(AGEEMLM_INEGI$CVE_MUN)
+
+# filtro exclusivo para la CDMX (entidad 9)
+AGEEMLM_INEGI<-AGEEMLM_INEGI[AGEEMLM_INEGI$CVE_ENT==9,]
+
+# selección de columnas: clave y nombre del municipio
+AGEEMLM_INEGI<-AGEEMLM_INEGI[,c(5,6)]
+
+# renombrar columna de clave para unión posterior
+names(AGEEMLM_INEGI)[1] <- "MUN_RESID"
+
+# inspección del catálogo resultante
+head(AGEEMLM_INEGI)
+```
+
+**4.Transparencia presupuestaria: Fideicomisos al 4T del 2025.**
+
+```{r}
+# ------------------------------------------------------------------------------
+# Importa los datos de fideicomisos de la SHCP, filtra por el FPGC
+# (ID_UR == "M7B") y convierte montos a miles de millones.
+# >> RUTA LOCAL: archivo fideicomisos_4t2025.csv.
+# >> PARÁMETROS: ID_UR == "M7B" (identificador del FPGC), divisor 1e9.
+# ------------------------------------------------------------------------------
+library(data.table)  # manipulación eficiente de datos tabulares
+
+# lectura del archivo de fideicomisos
+fideicomiso <- fread("~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/SHCP/fideicomisos_4t2025.csv")
+
+# selección de columnas de interés
+fideicomiso<- fideicomiso[,.(CICLO, TRIMESTRE,ID_RAMO,DESC_RAMO,
+                             ID_UR,DESC_GRUPO_TEMATICO,
+                             MONTO_INGRESOS,
+                             MONTO_EGRESOS,MONTO_DISPONIBILIDAD
+                             )]
+
+# filtro exclusivo para el FPGC
+fideicomiso<-fideicomiso[ID_UR== "M7B"]
+
+# conversión de montos a miles de millones de pesos
+fideicomiso[, `:=`(
+  MONTO_INGRESOS = round(as.numeric(MONTO_INGRESOS) / 1e9,0),
+  MONTO_EGRESOS = round(as.numeric(MONTO_EGRESOS)/ 1e9,0), 
+  MONTO_DISPONIBILIDAD = round(as.numeric(MONTO_DISPONIBILIDAD) / 1e9,0)
+)]
+
+# inspección del resultado
+head(fideicomiso)
+```
+
+**5. Indice Nacional de Precios al Consumidor, nivel CDMX (INPC)**
+```{r}
+# ------------------------------------------------------------------------------
+# Importa el INPC para la CDMX desde archivo Excel, hoja "cdmx".
+# >> RUTA LOCAL: archivo ca61_2018a.xlsx.
+# >> PARÁMETRO: sheet = "cdmx".
+# ------------------------------------------------------------------------------
+
+# ruta al archivo de INPC
+archivo_excel <- "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/INEGI/ca61_2018a.xlsx"
+
+# lectura de la hoja correspondiente a la CDMX
+inpc_cdmx <- read_excel(archivo_excel, 
+                 sheet = "cdmx")
+
+# conversión a data.table
+setDT(inpc_cdmx)
+
+# inspección del resultado
+inpc_cdmx
+```
+
+**6. Producto Interno Bruto Estatal (PIBE-CDMX)**
+```{r}
+# ------------------------------------------------------------------------------
+# Importa el PIBE de la CDMX, extrae la fila de PIB a precios de mercado,
+# filtra columnas 1998–2024 y pivotea a formato largo.
+# >> RUTA LOCAL: archivo pibe_r_17.xlsx.
+# >> PARÁMETROS: sheet = "Tabulado", skip = 4, rango de años 1998:2024.
+# ------------------------------------------------------------------------------
+
+# ruta al archivo del PIBE
+archivo_excel <- "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/INEGI/pibe_r_17.xlsx"
+
+# lectura de la hoja "Tabulado" con omisión de 4 filas de encabezado
+pibe_cdmx<- read_excel(archivo_excel, sheet = "Tabulado", skip = 4)
+setDT(pibe_cdmx)
+
+# búsqueda de la fila de PIB a precios de mercado
+fila_pib <- pibe_cdmx[grepl("Producto interno bruto.*precios de mercado", 
+                     Concepto, ignore.case = TRUE)]
+
+# validación: tomar la primera coincidencia o detener ejecución
+if(nrow(fila_pib) > 0) {
+  fila_pib <- fila_pib[1]
+  cat("  ✓ Fila encontrada:", fila_pib$Concepto, "\n\n")
+} else {
+  stop("no se encontró la fila de 'Producto interno bruto, a precios de mercado'")
+}
+
+# identificación de columnas cuyo nombre corresponde a un año
+cols_años <- names(pibe_cdmx)[grepl("^19[0-9]{2}$|^20[0-9]{2}$", names(pibe_cdmx))]
+
+# filtro de años dentro del rango 1998–2024
+años_validos <- as.numeric(cols_años)
+cols_años_filtrados <- cols_años[años_validos >= 1998 & años_validos <= 2024]
+
+# selección de columnas filtradas
+pib_ancho <- fila_pib[, c("Concepto", cols_años_filtrados), with = FALSE]
+
+# pivoteo de formato ancho a formato largo
+pib_nominal_cdmx <- melt(
+  pib_ancho,
+  id.vars = "Concepto",
+  variable.name = "año",
+  value.name = "PIB_nominal"
+)
+
+# eliminación de columna auxiliar
+pib_nominal_cdmx[, Concepto := NULL]
+
+# conversión de tipos: año a entero, PIB a numérico
+pib_nominal_cdmx[, `:=`(
+  año = as.integer(as.character(año)),
+  PIB_nominal = as.numeric(PIB_nominal)
+)]
+
+# ordenamiento cronológico
+setorder(pib_nominal_cdmx, año)
+
+# inspección del resultado
+pib_nominal_cdmx
+```
+
+**7.PIBE + INPC**
+
+Con el objetio de transformar los precios nominales/corrientes a precios constantes/reales, se hace un merge de del PIB nominal de la CDMX con el INPC a nivel CDMX.
+```{r}
+# ------------------------------------------------------------------------------
+# Calcula el INPC promedio anual, une con el PIB nominal y calcula el PIB real
+# deflactado: (PIB_nominal / INPC) × 100.
+# ------------------------------------------------------------------------------
+
+# promedio anual del INPC para la CDMX
+inpc_anual <- inpc_cdmx[, .(
+  INPC_CDMX_promedio = mean(INPC_CDMX, na.rm = TRUE)), by = año]
+
+# unión de PIB nominal con INPC anual
+economia_cdmx <- merge(pib_nominal_cdmx, 
+                       inpc_anual, 
+                       by = "año", 
+                       all.x = TRUE)
+
+# cálculo del PIB real a precios constantes
+economia_cdmx[,PIB_real := (PIB_nominal/INPC_CDMX_promedio)*100]
+
+# inspección del resultado
+economia_cdmx
+```
+
+**8.PIB per-capita**
+
+Calculo de edad promedio de vida para la CDMX desde 1998-2025
+```{r}
+# ------------------------------------------------------------------------------
+# Importa la esperanza de vida al nacer (CONAPO), filtra CDMX / 1998–2025 /
+# ambos sexos y calcula el promedio anual.
+# >> RUTA LOCAL: archivo 6_Esperanza_Vida_Nacer_1950_2070.xlsx.
+# >> PARÁMETROS: sheet = "EV_completa", CVE_GEO == 9, AÑO 1998:2025.
+# ------------------------------------------------------------------------------
+
+# ruta al archivo de esperanza de vida
+archivo_excel <- "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/CONAPO/6_Esperanza_Vida_Nacer_1950_2070.xlsx"
+
+# lectura de la hoja con datos completos
+ev_nacional <- read_excel(archivo_excel, 
+                 sheet = "EV_completa")
+setDT(ev_nacional)
+
+# filtros sucesivos: CDMX, rango temporal, ambos sexos
+df_cdmx <- ev_nacional[CVE_GEO == 9]
+df_cdmx <- ev_nacional[AÑO >= 1998 & AÑO <= 2025]
+df_cdmx <- ev_nacional[SEXO %in% c("Hombres", "Mujeres")]
+
+# promedio anual de esperanza de vida
+ev_cdmx <- df_cdmx[, .(esperanza_vida = mean(EV, na.rm = TRUE)), by = AÑO]
+
+# homologación de nombre de columna para unión posterior
+setnames(ev_cdmx, "AÑO", "año")
+
+# ordenamiento cronológico
+setorder(ev_cdmx, año)
+
+# inspección del resultado
+ev_cdmx
+```
+
+**9.Población a mitad de año**
+
+Se construye la tabla de contingencia a partir de las estimación poblacional a mitad de año para la CDMX publicado por la [CONAPO](https://historico.datos.gob.mx/busca/dataset/proyecciones-de-la-poblacion-de-mexico-y-de-las-entidades-federativas-2020-2070) en 2024.
+
+PMA = (Población Inicial + Nacimientos - Muertes + Migración Neta) 
+```{r}
+# ------------------------------------------------------------------------------
+# Importa la población a mitad de año (CONAPO), filtra CDMX / 1998–2025 y
+# suma la población total anual.
+# >> RUTA LOCAL: archivo Pob_Mitad_1950_2070.csv.
+# >> PARÁMETROS: CVE_GEO == 9, AÑO 1998:2025, EDAD <= 150.
+# ------------------------------------------------------------------------------
+
+# ruta al archivo de proyecciones poblacionales
+archivo_csv <- "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Bases/CONAPO/Pob_Mitad_1950_2070.csv"
+
+# lectura del archivo
+pob <- fread(archivo_csv)
+
+# filtro por CDMX, rango temporal y todas las edades; suma anual
+pob_total_cdmx <- pob[CVE_GEO == 9 & 
+                      AÑO >= 1998 & AÑO <= 2025 & 
+                      EDAD <=150,
+                      .(poblacion_cdmx = sum(POBLACION, na.rm = TRUE)), 
+                      by = AÑO]
+
+# homologación de nombre de columna para unión posterior
+setnames(pob_total_cdmx, "AÑO", "año")
+
+# ordenamiento cronológico
+setorder(pob_total_cdmx, año)
+
+# inspección del resultado
+pob_total_cdmx
+```
+
+**10. Macro indicadores CDMX**
+
+Procederemos a realizar un dataframe donde en su conjunto contenga los principales macro indicadores calculados previamente
+
+```{r}
+# ------------------------------------------------------------------------------
+# Une los tres datasets macroeconómicos por año y calcula el PIB per cápita real.
+# ------------------------------------------------------------------------------
+
+# lista de datasets a unir
+lista_datasets <- list(economia_cdmx, 
+                       ev_cdmx, 
+                       pob_total_cdmx)
+
+# unión sucesiva por año (inner join)
+macros_cdmx <- Reduce(function(x, y) merge(x, y, 
+                                           by = "año", 
+                                           all = FALSE), lista_datasets)
+
+# cálculo del PIB per cápita real (PIB en millones, población en unidades)
+macros_cdmx[,PIB_per_capita := (PIB_real*1000000/poblacion_cdmx)]
+
+# inspección del resultado
+macros_cdmx
+```
+
+# BLOQUE 1: QAD
+
+Con el objeto de homologar términos y atributos, se toma la última actualización del diccionario de dato de la EDR-24 publicado por el INEGI. Primeramente, las valores nominales se les asigna con caracteres de letra (genero,); segundo, algunas clasificaciones dentro de los atributos se han agrupado bajo términos de mayor amplitud (sitio de ocurrencia, tipo de seguro medico, escolaridad); y tercero, se traslada la codificación de valores a caracteres alfanuméricos (densidad poblacional,asistencia médica,edad agrupada, área urbana)
+
+## Calidad de los datos
+
+```{r}
+# ------------------------------------------------------------------------------
+# Carga librerías para evaluación de calidad de datos.
+# ------------------------------------------------------------------------------
+library(data.table)  # manipulación eficiente de datos tabulares
+library(validate)    # definición y ejecución de reglas de validación
+library(naniar)      # análisis y visualización de valores faltantes
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Define funciones auxiliares y ejecuta la evaluación de calidad de la EDR en
+# cuatro dimensiones: completitud, integridad, consistencia y accuracy.
+# Exporta reportes CSV por dimensión.
+# >> RUTA LOCAL: ruta_salida para exportación de reportes.
+# >> PARÁMETROS: vectores de variables críticas/importantes/opcionales (internos),
+#    reglas de validación por dimensión.
+# ------------------------------------------------------------------------------
+library(data.table)
+library(validate)
+
+# ═══════════════════════════════════════════════════════════════════
+# FUNCIONES AUXILIARES - VERSIÓN OPTIMIZADA PARA MEMORIA
+# ═══════════════════════════════════════════════════════════════════
+
+print_section <- function(title, char = "-", width = 70) {
+  cat(rep(char, width), "\n", sep = "")
+  cat(title, "\n")
+  cat(rep(char, width), "\n\n", sep = "")
+}
+
+# Función OPTIMIZADA para calcular completitud (evita copias de data)
+calcular_completitud <- function(dataset, vars_criticas, vars_importantes, vars_opcionales) {
+  
+  cat("Calculando completitud...\n")
+  
+  # Calcular estadísticas sin crear matrices grandes
+  n_total <- nrow(dataset)
+  vars <- names(dataset)
+  
+  # Procesar una variable a la vez para no sobrecargar memoria
+  completitud <- data.table(Variable = vars)
+  
+  completitud[, Tipo := sapply(vars, function(v) class(dataset[[v]])[1])]
+  completitud[, Total := n_total]
+  completitud[, NAs := sapply(vars, function(v) sum(is.na(dataset[[v]])))]
+  completitud[, Completos := Total - NAs]
+  completitud[, Pct_Completo := round((Completos / Total) * 100, 2)]
+  
+  setorder(completitud, -NAs)
+  
+  completitud[, Criticidad := fcase(
+    Variable %in% vars_criticas, "CRITICA",
+    Variable %in% vars_importantes, "IMPORTANTE",
+    Variable %in% vars_opcionales, "OPCIONAL",
+    default = "OTRA"
+  )]
+  
+  gc() # Limpiar memoria
+  
+  list(
+    tabla = completitud,
+    score_general = mean(completitud$Pct_Completo),
+    score_criticas = completitud[Variable %in% vars_criticas, mean(Pct_Completo)],
+    score_importantes = completitud[Variable %in% vars_importantes, mean(Pct_Completo)]
+  )
+}
+
+# Función OPTIMIZADA para validaciones (procesa en lotes)
+ejecutar_validaciones <- function(dataset, reglas, nombre_dimension) {
+  
+  resultado <- tryCatch({
+    cat("Ejecutando validaciones de", nombre_dimension, "...\n")
+    
+    # Configurar validate para usar menos memoria
+    conf_result <- confront(dataset, reglas, raise = "none")
+    resumen <- as.data.table(summary(conf_result))
+    
+    score <- mean(resumen$passes / resumen$items, na.rm = TRUE) * 100
+    
+    cat("RESUMEN DE", toupper(nombre_dimension), ":\n")
+    cat("   Score:", sprintf("%.2f%%", score), "\n")
+    cat("   Reglas pasadas:", sum(resumen$passes == resumen$items, na.rm = TRUE), 
+        "de", nrow(resumen), "\n\n")
+    
+    rm(conf_result) # Liberar memoria
+    gc()
+    
+    list(score = score, resumen = resumen)
+    
+  }, error = function(e) {
+    cat("Error en", nombre_dimension, ":", e$message, "\n\n")
+    gc()
+    list(score = 0, resumen = NULL)
+  })
+  
+  return(resultado)
+}
+
+# Función OPTIMIZADA para accuracy (evita copias grandes)
+analizar_accuracy <- function(dataset) {
+  
+  resultado <- tryCatch({
+    
+    resumen <- data.table(
+      Metrica = character(),
+      Categoria = character(),
+      Valor = character(),
+      Detalle = character()
+    )
+    
+    # ===== EDAD - Extraer solo lo necesario =====
+    cat("Analizando edad...\n")
+    
+    # Solo extraer edades válidas (no crear vector completo)
+    edad_anos <- dataset[EDAD >= 4001 & EDAD <= 4998, EDAD - 4000]
+    
+    if(length(edad_anos) > 0) {
+      # Calcular estadísticas directamente
+      media_edad <- mean(edad_anos, na.rm = TRUE)
+      mediana_edad <- median(edad_anos, na.rm = TRUE)
+      q1_edad <- quantile(edad_anos, 0.25, na.rm = TRUE)
+      q3_edad <- quantile(edad_anos, 0.75, na.rm = TRUE)
+      iqr_edad <- q3_edad - q1_edad
+      
+      # Outliers
+      limite_inf <- q1_edad - 1.5 * iqr_edad
+      limite_sup <- q3_edad + 1.5 * iqr_edad
+      outliers <- sum(edad_anos < limite_inf | edad_anos > limite_sup, na.rm = TRUE)
+      pct_outliers <- round(outliers / length(edad_anos) * 100, 2)
+      
+      cat(sprintf("   Media: %.1f | Mediana: %.0f | Outliers: %.2f%%\n\n", 
+                  media_edad, mediana_edad, pct_outliers))
+      
+      score_edad <- max(0, 100 - pct_outliers)
+      
+      # Agregar a resumen
+      resumen <- rbindlist(list(
+        resumen,
+        data.table(
+          Metrica = "Edad",
+          Categoria = c("Media", "Mediana", "Q1-Q3", "Outliers", "Score"),
+          Valor = as.character(c(
+            round(media_edad, 1),
+            mediana_edad,
+            paste0(q1_edad, " - ", q3_edad),
+            format(outliers, big.mark = ","),
+            sprintf("%.2f%%", score_edad)
+          )),
+          Detalle = c(
+            "Promedio de edad",
+            "Mediana de edad",
+            "Rango intercuartilico",
+            paste0(pct_outliers, "% del total"),
+            "100 - % outliers"
+          )
+        )
+      ))
+      
+      rm(edad_anos) # Liberar memoria
+      gc()
+      
+    } else {
+      score_edad <- 100
+    }
+    
+    # ===== SEXO - Agregación directa =====
+    cat("Analizando sexo...\n")
+    
+    dist_sexo <- dataset[SEXO %in% c(1, 2), .N, by = SEXO]
+    
+    if(nrow(dist_sexo) > 0) {
+      dist_sexo[, `:=`(
+        Pct = round(N / sum(N) * 100, 2),
+        Sexo_Desc = ifelse(SEXO == 1, "Hombre", "Mujer")
+      )]
+      
+      cat("DISTRIBUCION DE SEXO:\n")
+      print(dist_sexo[, .(Sexo_Desc, N, Pct)])
+      
+      pct_masc <- dist_sexo[SEXO == 1, Pct]
+      
+      if(length(pct_masc) > 0) {
+        desviacion <- abs(pct_masc - 52)
+        cat(sprintf("\n   Desviacion: %.2f%%\n\n", desviacion))
+        score_sexo <- max(0, 100 - (desviacion * 5))
+        
+        # Agregar a resumen
+        resumen <- rbindlist(list(
+          resumen,
+          dist_sexo[, .(
+            Metrica = "Sexo",
+            Categoria = Sexo_Desc,
+            Valor = format(N, big.mark = ","),
+            Detalle = paste0(Pct, "%")
+          )],
+          data.table(
+            Metrica = "Sexo",
+            Categoria = c("Desviacion", "Score"),
+            Valor = as.character(c(sprintf("%.2f%%", desviacion), sprintf("%.2f%%", score_sexo))),
+            Detalle = c("vs. 52% esperado", "100 - (desviacion x 5)")
+          )
+        ))
+      } else {
+        score_sexo <- 100
+      }
+    } else {
+      score_sexo <- 100
+    }
+    
+    # Score total
+    score_total <- mean(c(score_edad, score_sexo), na.rm = TRUE)
+    
+    resumen <- rbindlist(list(
+      resumen,
+      data.table(
+        Metrica = "TOTAL",
+        Categoria = "Score Accuracy",
+        Valor = sprintf("%.2f%%", score_total),
+        Detalle = "Promedio edad y sexo"
+      )
+    ))
+    
+    cat("SCORE DE ACCURACY:", sprintf("%.2f%%", score_total), "\n\n")
+    
+    gc() # Limpiar memoria
+    
+    list(score = score_total, resumen = resumen)
+    
+  }, error = function(e) {
+    cat("Error en accuracy:", e$message, "\n\n")
+    gc()
+    list(
+      score = 0, 
+      resumen = data.table(
+        Metrica = "ERROR",
+        Categoria = "Error",
+        Valor = "0%",
+        Detalle = e$message
+      )
+    )
+  })
+  
+  return(resultado)
+}
+
+# ═══════════════════════════════════════════════════════════════════
+# FUNCIÓN PRINCIPAL - OPTIMIZADA
+# ═══════════════════════════════════════════════════════════════════
+
+evaluar_calidad_mortalidad_oficial <- function(dataset, ruta_salida = NULL) {
+  
+  # Asegurar que es data.table (sin copiar si ya lo es)
+  if(!is.data.table(dataset)) {
+    setDT(dataset)
+  }
+  
+  cat("\n")
+  print_section("EVALUACION DE CALIDAD - DEFUNCIONES MEXICO", "=")
+  cat("Dataset:", format(nrow(dataset), big.mark = ","), "registros\n")
+  cat("Memoria en uso:", format(object.size(dataset), units = "Gb"), "\n\n")
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # 1. COMPLETENESS
+  # ═══════════════════════════════════════════════════════════════════
+  
+  print_section("DIMENSION 1: COMPLETENESS")
+  
+  vars_criticas <- c("ENT_REGIS", "MUN_REGIS", "ENT_RESID", "MUN_RESID",
+                     "ENT_OCURR", "MUN_OCURR", "ANIO_OCUR", "MES_OCURR",
+                     "SEXO", "EDAD", "CAUSA_DEF")
+  
+  vars_importantes <- c("DIA_OCURR", "ESCOLARIDA", "EDO_CIVIL", "ASIST_MEDI",
+                        "SITIO_OCUR", "DERECHOHAB", "NACIONALID")
+  
+  vars_opcionales <- c("OCUPACION", "LENGUA", "AFROMEX", "CONINDIG",
+                       "NECROPSIA", "PRESUNTO", "OCURR_TRAB")
+  
+  result_completitud <- calcular_completitud(dataset, vars_criticas, vars_importantes, vars_opcionales)
+  
+  cat("RESUMEN:\n")
+  cat(sprintf("   General: %.2f%% | Criticas: %.2f%% | Importantes: %.2f%%\n",
+              result_completitud$score_general,
+              result_completitud$score_criticas,
+              result_completitud$score_importantes))
+  cat("   100% completas:", sum(result_completitud$tabla$Pct_Completo == 100), 
+      "de", nrow(result_completitud$tabla), "\n\n")
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # 2. INTEGRITY - REDUCIDO (solo reglas críticas)
+  # ═══════════════════════════════════════════════════════════════════
+  
+  print_section("DIMENSION 2: INTEGRITY")
+  
+  # REDUCIR REGLAS para ahorrar memoria
+  reglas_integridad <- validator(
+    # Solo geografía crítica
+    ent_regis_rango = ENT_REGIS >= 1 & ENT_REGIS <= 32,
+    ent_resid_rango = ENT_RESID %in% c(1:32, 35, 99),
+    mun_regis_rango = MUN_REGIS >= 1 & MUN_REGIS <= 570,
+    
+    # Solo fechas críticas
+    mes_ocurr_rango = MES_OCURR %in% c(1:12, 99) | is.na(MES_OCURR),
+    anio_ocur_rango = (ANIO_OCUR >= 1900 & ANIO_OCUR <= 2024) | ANIO_OCUR == 9999,
+    
+    # Demográficas
+    sexo_rango = SEXO %in% c(1, 2, 9),
+    edad_formato = (EDAD >= 1001 & EDAD <= 1098) | (EDAD >= 2001 & EDAD <= 2098) | 
+                   (EDAD >= 3001 & EDAD <= 3098) | (EDAD >= 4001 & EDAD <= 4998) | is.na(EDAD)
+  )
+  
+  result_integridad <- ejecutar_validaciones(dataset, reglas_integridad, "integridad")
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # 3. CONSISTENCY - REDUCIDO
+  # ═══════════════════════════════════════════════════════════════════
+  
+  print_section("DIMENSION 3: CONSISTENCY")
+
+reglas_consistencia <- validator(
+  
+  # --- Coherencia Temporal ---
+  nacim_antes_ocurr = ANIO_NACIM <= ANIO_OCUR | ANIO_NACIM == 9999 | is.na(ANIO_NACIM),
+  
+  regis_despues_ocurr = ANIO_REGIS >= ANIO_OCUR | is.na(ANIO_REGIS) | is.na(ANIO_OCUR),
+  
+  # --- Coherencia de Fechas ---
+  febrero_max29dias = !(MES_OCURR == 2 & DIA_OCURR > 29) | is.na(MES_OCURR) | is.na(DIA_OCURR),
+  
+  meses30_max30dias = !(MES_OCURR %in% c(4, 6, 9, 11) & DIA_OCURR > 30) | is.na(MES_OCURR) | is.na(DIA_OCURR),
+  
+  # --- Coherencia Demográfica ---
+  embarazo_solo_mujeres = !(EMBARAZO %in% 1:5 & SEXO != 2) | is.na(EMBARAZO) | is.na(SEXO),
+  
+  embarazo_edad_fertil = !(EMBARAZO %in% 1:5 & !(EDAD %in% 4010:4054)) | is.na(EMBARAZO) | is.na(EDAD),
+  
+  # --- Coherencia Educativa ---
+  escolaridad_menor3 = !(EDAD < 4003 & ESCOLARIDA %in% 2:10) | is.na(EDAD) | is.na(ESCOLARIDA),
+  
+  # --- Coherencia Social ---
+  edo_civil_menor12 = !(EDAD < 4012 & EDO_CIVIL %in% 1:6) | is.na(EDAD) | is.na(EDO_CIVIL)
+)
+
+result_consistencia <- ejecutar_validaciones(dataset, reglas_consistencia, "consistencia")
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # 4. ACCURACY
+  # ═══════════════════════════════════════════════════════════════════
+  
+  print_section("DIMENSION 4: ACCURACY")
+  
+  result_accuracy <- analizar_accuracy(dataset)
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # SCORE TOTAL
+  # ═══════════════════════════════════════════════════════════════════
+  
+  score_total <- mean(c(
+    result_completitud$score_general,
+    result_integridad$score,
+    result_consistencia$score,
+    result_accuracy$score
+  ), na.rm = TRUE)
+  
+  print_section("SCORE TOTAL DE CALIDAD", "=")
+  cat(sprintf("   1. Completitud  : %6.2f%%\n", result_completitud$score_general))
+  cat(sprintf("   2. Integridad   : %6.2f%%\n", result_integridad$score))
+  cat(sprintf("   3. Consistencia : %6.2f%%\n", result_consistencia$score))
+  cat(sprintf("   4. Accuracy     : %6.2f%%\n\n", result_accuracy$score))
+  cat(sprintf("   TOTAL: %.2f%%\n\n", score_total))
+  
+  clasificacion <- fcase(
+    score_total >= 95, "EXCELENTE",
+    score_total >= 85, "BUENA",
+    score_total >= 70, "ACEPTABLE",
+    score_total >= 50, "REGULAR",
+    default = "REQUIERE MEJORA URGENTE"
+  )
+  
+  cat("   CLASIFICACION:", clasificacion, "\n\n")
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # EXPORTAR
+  # ═══════════════════════════════════════════════════════════════════
+  
+  ruta_reportes <- if(is.null(ruta_salida)) "reportes_calidad_inegi" else ruta_salida
+  dir.create(ruta_reportes, showWarnings = FALSE, recursive = TRUE)
+  
+  cat("Exportando archivos...\n")
+  
+  # Exportar uno por uno y limpiar memoria
+  fwrite(result_completitud$tabla, 
+         file.path(ruta_reportes, "1_completitud_detalle.csv"), 
+         bom = TRUE)
+  cat("   1_completitud_detalle.csv\n")
+  
+  if(!is.null(result_integridad$resumen)) {
+    fwrite(result_integridad$resumen, 
+           file.path(ruta_reportes, "2_integridad_detalle.csv"), 
+           bom = TRUE)
+    cat("   2_integridad_detalle.csv\n")
+  }
+  
+  if(!is.null(result_consistencia$resumen)) {
+    fwrite(result_consistencia$resumen, 
+           file.path(ruta_reportes, "3_consistencia_detalle.csv"), 
+           bom = TRUE)
+    cat("   3_consistencia_detalle.csv\n")
+  }
+  
+  if(!is.null(result_accuracy$resumen)) {
+    fwrite(result_accuracy$resumen, 
+           file.path(ruta_reportes, "4_accuracy_detalle.csv"), 
+           bom = TRUE)
+    cat("   4_accuracy_detalle.csv\n")
+  }
+  
+  resumen_ejecutivo <- data.table(
+    Dimension = c("Completitud General", "Completitud Criticas", 
+                  "Integridad", "Consistencia", "Accuracy", "TOTAL"),
+    Score = c(result_completitud$score_general, result_completitud$score_criticas,
+              result_integridad$score, result_consistencia$score, 
+              result_accuracy$score, score_total),
+    Clasificacion = c(rep("", 5), clasificacion)
+  )
+  
+  fwrite(resumen_ejecutivo, 
+         file.path(ruta_reportes, "0_resumen_ejecutivo.csv"), 
+         bom = TRUE)
+  cat("   0_resumen_ejecutivo.csv\n\n")
+  
+  gc() # Limpiar memoria final
+  
+  # ═══════════════════════════════════════════════════════════════════
+  # RETURN
+  # ═══════════════════════════════════════════════════════════════════
+  
+  list(
+    completitud = result_completitud$tabla,
+    score_completitud = result_completitud$score_general,
+    score_criticas = result_completitud$score_criticas,
+    score_integridad = result_integridad$score,
+    score_consistencia = result_consistencia$score,
+    score_accuracy = result_accuracy$score,
+    score_total = score_total,
+    clasificacion = clasificacion,
+    resumen_integridad = result_integridad$resumen,
+    resumen_consistencia = result_consistencia$resumen,
+    resumen_accuracy = result_accuracy$resumen,
+    ruta_reportes = ruta_reportes
+  )
+}
+
+# ═══════════════════════════════════════════════════════════════════
+# EJECUTAR CON CONFIGURACIÓN DE MEMORIA
+# ═══════════════════════════════════════════════════════════════════
+
+# Aumentar límite de memoria si es posible
+#memory.limit(size = 32000) # 32GB (solo Windows)
+
+# Ejecutar
+resultados <- evaluar_calidad_mortalidad_oficial(
+  dataset,
+  ruta_salida = "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/DQA_ITS"
+)
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Define las reglas de validación como tablas descriptivas por dimensión
+# (completitud, integridad, consistencia, accuracy) y las exporta como CSV.
+# >> RUTA LOCAL: ruta_reportes para exportación.
+# ------------------------------------------------------------------------------
+library(data.table)
+ruta_reportes = "~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/DQA_ITS"
+
+crear_tabla_resumen_reglas <- function(ruta_salida = NULL) {
+  
+  if(is.null(ruta_salida)) {
+    ruta_salida <- ruta_reportes
+  }
+  
+  dir.create(ruta_salida, showWarnings = FALSE, recursive = TRUE)
+  
+  # ═══════════════════════════════════════════════════════════════
+  # DIMENSIÓN 1: COMPLETENESS
+  # ═══════════════════════════════════════════════════════════════
+  
+  reglas_completitud <- data.table(
+    Dimension = "1. COMPLETENESS",
+    Categoria = c(
+      "Variables Críticas",
+      "Variables Críticas",
+      "Variables Críticas",
+      "Variables Importantes",
+      "Variables Opcionales"
+    ),
+    Regla = c(
+      "0% valores faltantes permitidos",
+      "Variables geográficas completas",
+      "Variables demográficas básicas completas",
+      "Máximo 5-10% valores faltantes",
+      "Máximo 20% valores faltantes"
+    ),
+    Variables_Aplicables = c(
+      "ENT_REGIS, MUN_REGIS, ENT_RESID, MUN_RESID, ENT_OCURR, MUN_OCURR, ANIO_OCUR, MES_OCURR, SEXO, EDAD, CAUSA_DEF",
+      "Todas las variables geográficas de registro, residencia y ocurrencia",
+      "SEXO, EDAD, CAUSA_DEF, ANIO_OCUR, MES_OCURR",
+      "DIA_OCURR, ESCOLARIDA, EDO_CIVIL, ASIST_MEDI, SITIO_OCUR, DERECHOHAB, NACIONALID",
+      "OCUPACION, LENGUA, AFROMEX, CONINDIG, NECROPSIA, PRESUNTO, OCURR_TRAB"
+    ),
+    Criterio_Evaluacion = c(
+      "Porcentaje de completitud = 100%",
+      "Sin valores NA en variables geográficas",
+      "Sin valores NA en variables demográficas básicas",
+      "Porcentaje de completitud ≥ 90%",
+      "Porcentaje de completitud ≥ 80%"
+    )
+  )
+  
+  # ═══════════════════════════════════════════════════════════════
+  # DIMENSIÓN 2: INTEGRITY (Integridad de Dominios)
+  # ═══════════════════════════════════════════════════════════════
+  
+  reglas_integridad <- data.table(
+    Dimension = "2. INTEGRITY",
+    Categoria = c(
+      "Geografía - Entidades",
+      "Geografía - Municipios",
+      "Fechas - Día",
+      "Fechas - Mes",
+      "Fechas - Año ocurrencia",
+      "Fechas - Año nacimiento",
+      "Demográficas - Sexo",
+      "Demográficas - Edad",
+      "Sociales - Escolaridad",
+      "Sociales - Estado civil",
+      "Médicas - Asistencia",
+      "Médicas - Sitio ocurrencia",
+      "Médicas - Derechohabiencia"
+    ),
+    Regla = c(
+      "Entidades en rango válido según catálogo INEGI",
+      "Municipios en rango válido según catálogo INEGI",
+      "Día entre 1-31 o 99 (no especificado)",
+      "Mes entre 1-12 o 99 (no especificado)",
+      "Año entre 1900-2024 o 9999 (no especificado)",
+      "Año entre 1890-2024 o 9999 (no especificado)",
+      "Valores: 1=Hombre, 2=Mujer, 9=No especificado",
+      "Formato codificado: 1xxx=horas, 2xxx=días, 3xxx=meses, 4xxx=años",
+      "Valores 1-10 (niveles educativos), 88=No aplica, 99=No especificado",
+      "Valores 1-6 (estados civiles), 8=No aplica, 9=No especificado",
+      "Valores: 1=Con asistencia, 2=Sin asistencia, 9=No especificado",
+      "Valores 1-13 (lugares de defunción), 99=No especificado",
+      "Valores 1-10, 12 (instituciones de salud), 99=No especificado"
+    ),
+    Variables_Aplicables = c(
+      "ENT_REGIS, ENT_RESID, ENT_OCURR",
+      "MUN_REGIS, MUN_RESID, MUN_OCURR",
+      "DIA_OCURR, DIA_NACIM",
+      "MES_OCURR, MES_NACIM",
+      "ANIO_OCUR",
+      "ANIO_NACIM",
+      "SEXO",
+      "EDAD",
+      "ESCOLARIDA",
+      "EDO_CIVIL",
+      "ASIST_MEDI",
+      "SITIO_OCUR",
+      "DERECHOHAB"
+    ),
+    Criterio_Evaluacion = c(
+      "ENT_REGIS (1-32), ENT_RESID (1-32,35,99), ENT_OCURR (1-32,99)",
+      "MUN_REGIS (1-570), MUN_RESID (1-570,999), MUN_OCURR (1-570,999)",
+      "Rango: 1-31, 99 o NA",
+      "Rango: 1-12, 99 o NA",
+      "Rango: 1900-2024, 9999",
+      "Rango: 1890-2024, 9999 o NA",
+      "Dominio: {1, 2, 9}",
+      "Rangos: 1001-1098, 2001-2098, 3001-3098, 4001-4998 o NA",
+      "Dominio: {1,2,3,4,5,6,7,8,9,10,88,99} o NA",
+      "Dominio: {1,2,3,4,5,6,8,9} o NA",
+      "Dominio: {1, 2, 9} o NA",
+      "Dominio: {1-13, 99} o NA",
+      "Dominio: {1-10, 12, 99} o NA"
+    )
+  )
+  
+  # ═══════════════════════════════════════════════════════════════
+  # DIMENSIÓN 3: CONSISTENCY (Coherencia entre variables)
+  # ═══════════════════════════════════════════════════════════════
+  
+  reglas_consistencia <- data.table(
+    Dimension = "3. CONSISTENCY",
+    Categoria = c(
+      "Coherencia Temporal",
+      "Coherencia Temporal",
+      "Coherencia de Fechas",
+      "Coherencia de Fechas",
+      "Coherencia Demográfica",
+      "Coherencia Demográfica",
+      "Coherencia Educativa",
+      "Coherencia Social"
+    ),
+    Regla = c(
+      "Año de nacimiento debe ser anterior o igual al año de ocurrencia",
+      "Año de registro debe ser posterior o igual al año de ocurrencia",
+      "Febrero no puede tener más de 29 días",
+      "Meses de 30 días (abril, junio, sept, nov) no pueden tener día 31",
+      "Embarazo solo puede ocurrir en mujeres (SEXO=2)",
+      "Embarazo solo en edad fértil (10-54 años)",
+      "Menores de 3 años no deben tener escolaridad 2-10",
+      "Menores de 12 años no deben tener estado civil 1-6"
+    ),
+    Variables_Aplicables = c(
+      "ANIO_NACIM, ANIO_OCUR",
+      "ANIO_REGIS, ANIO_OCUR",
+      "MES_OCURR, DIA_OCURR",
+      "MES_OCURR, DIA_OCURR",
+      "SEXO, EMBARAZO",
+      "EDAD, EMBARAZO",
+      "EDAD, ESCOLARIDA",
+      "EDAD, EDO_CIVIL"
+    ),
+    Criterio_Evaluacion = c(
+      "ANIO_NACIM ≤ ANIO_OCUR (excepto 9999=no especificado)",
+      "ANIO_REGIS ≥ ANIO_OCUR",
+      "Si MES_OCURR=2 entonces DIA_OCURR ≤ 29",
+      "Si MES_OCURR ∈ {4,6,9,11} entonces DIA_OCURR ≤ 30",
+      "Si EMBARAZO ∈ {1,2,3,4,5} entonces SEXO=2",
+      "Si EMBARAZO ∈ {1-5} entonces EDAD entre 4010-4054 (10-54 años)",
+      "Si EDAD<4003 (0-2 años) entonces ESCOLARIDA ∉ {2-10}",
+      "Si EDAD<4012 (<12 años) entonces EDO_CIVIL ∉ {1-6}"
+    )
+  )
+  
+  # ═══════════════════════════════════════════════════════════════
+  # DIMENSIÓN 4: ACCURACY (Precisión y distribuciones esperadas)
+  # ═══════════════════════════════════════════════════════════════
+  
+  reglas_accuracy <- data.table(
+    Dimension = "4. ACCURACY",
+    Categoria = c(
+      "Distribución de Edad",
+      "Distribución de Edad",
+      "Distribución de Sexo",
+      "Distribución de Sexo",
+      "Valores Extremos"
+    ),
+    Regla = c(
+      "Detección de outliers mediante método IQR",
+      "Edad razonable: menores de 120 años",
+      "Distribución esperada: ~52% hombres, ~48% mujeres",
+      "Desviación máxima aceptable: ±5% de distribución esperada",
+      "Años de ocurrencia dentro del periodo esperado (1950-2024)"
+    ),
+    Variables_Aplicables = c(
+      "EDAD (años: códigos 4001-4998)",
+      "EDAD (años: códigos 4001-4998)",
+      "SEXO",
+      "SEXO",
+      "ANIO_OCUR"
+    ),
+    Criterio_Evaluacion = c(
+      "Outliers: valores fuera de [Q1-1.5×IQR, Q3+1.5×IQR]. Score = 100 - %outliers",
+      "Alertas para EDAD > 4110 (>110 años)",
+      "Comparación con proporción poblacional histórica de México",
+      "Score = 100 - (|%masculino - 52| × 5). Penalización por desviación",
+      "Alertas para ANIO_OCUR < 1950 o > 2024"
+    )
+  )
+  
+  # ═══════════════════════════════════════════════════════════════
+  # COMBINAR TODAS LAS DIMENSIONES
+  # ═══════════════════════════════════════════════════════════════
+  
+  tabla_completa <- rbindlist(list(
+    reglas_completitud,
+    reglas_integridad,
+    reglas_consistencia,
+    reglas_accuracy
+  ), use.names = TRUE, fill = TRUE)
+  
+  # ═══════════════════════════════════════════════════════════════
+  # TABLA RESUMEN EJECUTIVO
+  # ═══════════════════════════════════════════════════════════════
+  
+  resumen_ejecutivo <- data.table(
+    Dimension = c("1. COMPLETENESS", "2. INTEGRITY", "3. CONSISTENCY", "4. ACCURACY"),
+    Objetivo = c(
+      "Medir la presencia de valores en los datos",
+      "Validar que los valores estén dentro de rangos permitidos",
+      "Verificar coherencia lógica entre variables relacionadas",
+      "Evaluar precisión mediante distribuciones estadísticas esperadas"
+    ),
+    Total_Reglas = c(
+      nrow(reglas_completitud),
+      nrow(reglas_integridad),
+      nrow(reglas_consistencia),
+      nrow(reglas_accuracy)
+    ),
+    Metrica_Principal = c(
+      "Porcentaje de completitud por variable",
+      "Porcentaje de valores dentro de dominio válido",
+      "Porcentaje de registros que cumplen reglas de coherencia",
+      "Análisis de outliers y desviación de distribuciones esperadas"
+    ),
+    Fuente_Reglas = c(
+      "Clasificación por criticidad de variables (INEGI)",
+      "Guía Oficial INEGI 2024 (páginas 5-24)",
+      "Lógica de negocio y relaciones entre variables",
+      "Análisis estadístico y distribuciones poblacionales"
+    )
+  )
+  
+  # ═══════════════════════════════════════════════════════════════
+  # EXPORTAR TABLAS
+  # ═══════════════════════════════════════════════════════════════
+  
+  fwrite(tabla_completa, 
+         file.path(ruta_salida, "REGLAS_VALIDACION_DETALLE.csv"),
+         bom = TRUE)
+  
+  fwrite(resumen_ejecutivo, 
+         file.path(ruta_salida, "REGLAS_VALIDACION_RESUMEN.csv"),
+         bom = TRUE)
+  
+  # También crear por separado
+  fwrite(reglas_completitud, 
+         file.path(ruta_salida, "REGLAS_1_COMPLETITUD.csv"),
+         bom = TRUE)
+  
+  fwrite(reglas_integridad, 
+         file.path(ruta_salida, "REGLAS_2_INTEGRIDAD.csv"),
+         bom = TRUE)
+  
+  fwrite(reglas_consistencia, 
+         file.path(ruta_salida, "REGLAS_3_CONSISTENCIA.csv"),
+         bom = TRUE)
+  
+  fwrite(reglas_accuracy, 
+         file.path(ruta_salida, "REGLAS_4_ACCURACY.csv"),
+         bom = TRUE)
+  
+  cat("═══════════════════════════════════════════════════════════════════\n")
+  cat("✅ TABLAS DE REGLAS DE VALIDACIÓN GENERADAS\n")
+  cat("═══════════════════════════════════════════════════════════════════\n\n")
+  
+  cat("Archivos generados en:", ruta_salida, "\n\n")
+  
+  cat("📄 Archivos creados:\n")
+  cat("   1. REGLAS_VALIDACION_RESUMEN.csv (", nrow(resumen_ejecutivo), "dimensiones)\n")
+  cat("   2. REGLAS_VALIDACION_DETALLE.csv (", nrow(tabla_completa), "reglas totales)\n")
+  cat("   3. REGLAS_1_COMPLETITUD.csv (", nrow(reglas_completitud), "reglas)\n")
+  cat("   4. REGLAS_2_INTEGRIDAD.csv (", nrow(reglas_integridad), "reglas)\n")
+  cat("   5. REGLAS_3_CONSISTENCIA.csv (", nrow(reglas_consistencia), "reglas)\n")
+  cat("   6. REGLAS_4_ACCURACY.csv (", nrow(reglas_accuracy), "reglas)\n\n")
+  
+  # Mostrar resumen en consola
+  cat("═══════════════════════════════════════════════════════════════════\n")
+  cat("RESUMEN EJECUTIVO DE REGLAS DE VALIDACIÓN\n")
+  cat("═══════════════════════════════════════════════════════════════════\n\n")
+  
+  print(resumen_ejecutivo)
+  
+  cat("\n")
+  cat("═══════════════════════════════════════════════════════════════════\n")
+  cat("DETALLE POR DIMENSIÓN (primeras 3 reglas de cada una)\n")
+  cat("═══════════════════════════════════════════════════════════════════\n\n")
+  
+  for(dim in unique(tabla_completa$Dimension)) {
+    cat("\n", dim, "\n")
+    cat(strrep("─", 70), "\n")
+    reglas_dim <- tabla_completa[Dimension == dim]
+    print(reglas_dim[1:min(3, nrow(reglas_dim)), .(Categoria, Regla)])
+    cat("   ... (", nrow(reglas_dim), "reglas totales)\n")
+  }
+  
+  cat("\n")
+  
+  return(list(
+    resumen = resumen_ejecutivo,
+    detalle_completo = tabla_completa,
+    completitud = reglas_completitud,
+    integridad = reglas_integridad,
+    consistencia = reglas_consistencia,
+    accuracy = reglas_accuracy
+  ))
+}
+
+# ═══════════════════════════════════════════════════════════════════
+# EJECUTAR
+# ═══════════════════════════════════════════════════════════════════
+
+tablas_reglas <- crear_tabla_resumen_reglas(
+  ruta_salida = ruta_reportes
+)
+
+# Ver en RStudio
+View(tablas_reglas$resumen)
+View(tablas_reglas$detalle_completo)
+```
+
+## Codificación del dataset
+
+Para optimizar memoria, se utiliza el setDT, y al finalizar toda la etapa de procesamiento hay que revertirlo mediante setDF
+```{r}
+# ------------------------------------------------------------------------------
+# Crea copia de seguridad del dataframe y lo convierte a data.table.
+# ------------------------------------------------------------------------------
+
+# copia de respaldo antes de transformaciones
+df <- copy(df)
+
+# conversión a data.table para optimizar memoria
+setDT(df)
+```
+
+
+*Deseleccionar los registros sin fecha de ocurrencia.*
+```{r}
+# ------------------------------------------------------------------------------
+# Excluye registros con fecha de ocurrencia desconocida.
+# >> PARÁMETRO: códigos de valor desconocido DIA=99, MES=99, AÑO=9999.
+# ------------------------------------------------------------------------------
+
+# filtro: conservar solo registros con fecha completa
+df <- df[DIA_OCURR != 99 & 
+         MES_OCURR != 99 & 
+         ANIO_OCUR != 9999]
+```
+
+*Creación de columna fecha*
+```{r}
+# ------------------------------------------------------------------------------
+# Crea columna fecha_mes (primer día de cada mes) a partir de año y mes.
+# ------------------------------------------------------------------------------
+library(data.table)
+
+# construcción de fecha mensual mediante ISOdate
+df[, fecha_mes := as.Date(ISOdate(ANIO_OCUR, MES_OCURR, 1))]
+
+# comprobación de fechas no generadas
+df[is.na(fecha_mes)]
+```
+
+*Conversión de valores: numéricos y carácter*
+```{r}
+# ------------------------------------------------------------------------------
+# Convierte variables factor, e integer a character para recodificación.
+# ------------------------------------------------------------------------------
+library(data.table)
+
+# conversión de factores a character
+df[, CAUSA_DEF := as.character(CAUSA_DEF)]
+df[, EDAD_AGRU := as.character(EDAD_AGRU)]
+
+# conversión de variables categóricas enteras a character
+df[, SEXO := as.character(SEXO)]
+df[, ESCOLARIDA := as.character(ESCOLARIDA)]
+df[, SITIO_OCUR := as.character(SITIO_OCUR)]
+df[, DERECHOHAB := as.character(DERECHOHAB)]
+df[, ASIST_MEDI := as.character(ASIST_MEDI)]
+
+# verificación de tipos resultantes
+cat("Tipos de datos después de la conversión:\n")
+sapply(df, class)
+```
+
+*Cambio de causa de defunción*
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica la causa de defunción: código "2040" (CIE-9) → "C910" (CIE-10).
+# >> PARÁMETRO: mapeo "2040" → "C910"
+# ------------------------------------------------------------------------------
+
+# homologación de código de causa para ciclos pre-1998
+df[CAUSA_DEF == "2040", CAUSA_DEF := "C910"]
+```
+
+*Género*
+```{r}
+# ------------------------------------------------------------------------------
+# Carga plyr y dplyr en orden para evitar conflictos de enmascaramiento.
+# ------------------------------------------------------------------------------
+library(plyr)
+library(dplyr)
+```
+
+```{r}
+# Inspección de valores únicos de SEXO previo a recodificación.
+unique(df$SEXO)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Renombra SEXO a GENERO y recodifica: 1→masculino, 2→femenino, resto→NA.
+# ------------------------------------------------------------------------------
+
+# renombrar columna
+setnames(df, "SEXO", "GENERO")
+
+# recodificación de valores numéricos a etiquetas
+df[, GENERO := fcase(
+                    GENERO == 1, "masculino",
+                    GENERO == 2, "femenino",
+                    default = NA_character_
+)]
+
+# verificación de la distribución resultante
+table(df$GENERO)
+```
+
+*Densidad poblacional en la localidad*
+```{r}
+# Inspección de valores únicos de TLOC_RESID previo a recodificación.
+unique(df$TLOC_RESID)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica TLOC_RESID: códigos numéricos a rangos poblacionales.
+# >> PARÁMETRO: mapeo_tloc — 13 categorías según catálogo INEGI.
+# ------------------------------------------------------------------------------
+
+# vector de mapeo código → rango poblacional
+mapeo_tloc <- c(
+  "1" = "1-999",
+  "4" = "2.5K < 5k",
+  "5" = "5k < 10k",
+  "6" = "10k < 15k",
+  "7" = "15k < 20k",
+  "8" = "20k < 30k",
+  "9" = "30k < 40k",
+  "13" = "100k < 250k",
+  "14" = "250k < 500k",
+  "15" = "500k < 1M",
+  "16" = "1M < 2M",
+  "17" = "> 2M",
+  "99" = "n/esp"
+)
+
+# aplicación del mapeo; valores no mapeados quedan como NA
+df[, TLOC_RESID := mapeo_tloc[as.character(TLOC_RESID)]]
+
+# verificación de la distribución resultante
+table(df$TLOC_RESID)
+```
+
+*Asistencia Medica*
+```{r}
+# Inspección de valores únicos de ASIST_MEDI previo a recodificación.
+unique(df$ASIST_MEDI)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica ASIST_MEDI: 1→Sí, 2→No, 9→n/esp.
+# ------------------------------------------------------------------------------
+
+# recodificación de asistencia médica
+df[, ASIST_MEDI := fcase(
+                    ASIST_MEDI == "1", "Si",
+                    ASIST_MEDI == "2", "No",
+                    ASIST_MEDI == "9", "n/esp"
+                    )]
+
+# verificación de la distribución resultante
+table(df$ASIST_MEDI)
+```
+
+*Edad agrupado*
+```{r}
+# ------------------------------------------------------------------------------
+# Convierte EDAD_AGRU a numérico e inspecciona valores únicos.
+# ------------------------------------------------------------------------------
+
+# conversión de tipo para aplicar mapeo numérico
+df[, EDAD_AGRU := as.numeric(EDAD_AGRU)]
+
+# inspección previa
+unique(df$EDAD_AGRU)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica EDAD_AGRU mediante vector de 7 categorías etarias.
+# >> PARÁMETRO: mapeo_edad_agrup — 7 grupos según legislación mexicana.
+# ------------------------------------------------------------------------------
+
+# vector de mapeo código → grupo etario
+mapeo_edad_agrup <- c("1" = "< 1",
+                      "2" = "1",
+                      "3" = "2",
+                      "4" = "3",
+                      "5" = "4",
+                      "6" = "5-9",
+                      "7" = "10-14"
+)
+
+# aplicación del mapeo; valores fuera de rango se etiquetan
+df[, EDAD_AGRU := ifelse(
+              as.character(EDAD_AGRU) %in% names(mapeo_edad_agrup),
+              mapeo_edad_agrup[as.character(EDAD_AGRU)],
+             "Fuera de rango"
+)]
+
+# verificación de la distribución resultante
+table(df$EDAD_AGRU, useNA = "always")
+```
+
+*Sitio de ocurrencia*
+
+Cada año contiene sitios de ocurrencia diferentes, por lo que se recurre realizar una segmentación para una homologación de términos similar al último diccionario de datos de la EDR-24.
+
+Por ejemplo:
+
++ los nombres de los programas gubernamentales han cambiado al paso de los años, y para ello se les define en la entidad/institución que opera el programa. 
++ todo sitio de ocurrencia registrado en alguna unidad medica publica, se le asigna a la dependencia de la Secretaria de Salud.
+
+```{r}
+# Inspección de valores únicos de ANIO_OCUR previo a corrección.
+unique(df$ANIO_OCUR)
+```
+```{r}
+# ------------------------------------------------------------------------------
+# Corrige años en formato corto (91–99 → 1991–1999) y filtra desde 1990.
+# >> PARÁMETRO: rango de corrección 90:99, umbral >= 1990.
+# ------------------------------------------------------------------------------
+
+# corrección de años codificados en formato corto
+df[ANIO_OCUR >= 90 & ANIO_OCUR <=99, ANIO_OCUR := 1900 + ANIO_OCUR]
+
+# filtro: conservar solo registros desde 1990
+df <- df[ANIO_OCUR >= 1990]
+
+# verificación del rango resultante
+sort(unique(df$ANIO_OCUR))
+```
+
+
+```{r}
+# Inspección de valores únicos de SITIO_OCUR previo a recodificación.
+unique(df$SITIO_OCUR)
+```
+La combicación de codficación es la siguiente
+
+
+PERÍODO ≤ 2003 (Hasta 2003)
+═══════════════════════════════════════════════════════════════════════
+Código    →    Significado    |    Descripción
+1       →    SSA            |    Unidad Médica Pública
+2       →    UMPriv         |    Unidad Médica Privada
+3       →    Hogar          |    En el hogar
+4       →    Otr.lug        |    Otro lugar
+9       →    n/esp          |    No especificado
+
+
+PERÍODO ≥ 2005 (De 2005 en adelante)
+═══════════════════════════════════════════════════════════════════════
+Código    →    Significado    |    Descripción
+1       →    SSA            |    Secretaría de Salud
+2       →    IMSS           |    Instituto Mexicano del Seguro Social
+3       →    IMSS           |    IMSS (reclasificado desde Hogar)
+4       →    ISSSTE         |    Instituto de Seguridad y Servicios Sociales
+5       →    PEMEX          |    Petróleos Mexicanos
+6       →    SEDENA         |    Secretaría de la Defensa Nacional
+7       →    SEMAR          |    Secretaría de Marina
+8       →    SSA            |    Otra Unidad Médica
+9       →    UMPriv         |    Unidad Médica Privada
+10       →    Via Pub        |    Vía Pública
+11       →    Hogar          |    En el hogar
+12       →    Otr.lug        |    Otro lugar
+99       →    n/esp          |    No especificado
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica SITIO_OCUR con dos mapeos diferenciados por periodo:
+# ≤2003 (5 categorías) y ≥2004 (13 categorías).
+# >> PARÁMETROS: mapeo_pre2004, mapeo_post2004 — según diccionario EDR-24.
+# ------------------------------------------------------------------------------
+library(data.table)
+
+# conversión a character y respaldo del valor original
+df[, SITIO_OCUR := as.character(SITIO_OCUR)]
+df[, SITIO_ORIGINAL := SITIO_OCUR]
+
+# mapeo para periodo ≤2003 (5 categorías)
+mapeo_pre2004 <- c("1"="SSA", 
+                   "2"="UMPriv", 
+                   "3"="Hogar", 
+                   "4"="Otr.lug", 
+                   "9"="n/esp")
+
+# aplicación del mapeo pre-2004
+df[ANIO_OCUR <= 2003, SITIO_OCUR := mapeo_pre2004[SITIO_ORIGINAL]]
+
+# mapeo para periodo ≥2004 (13 categorías)
+mapeo_post2004 <- c("1"="SSA", 
+                    "2"="IMSS", 
+                    "3"="IMSS", 
+                    "4"="ISSSTE", 
+                    "5"="PEMEX",
+                    "6"="SEDENA", 
+                    "7"="SEMAR", 
+                    "8"="SSA", 
+                    "9"="UMPriv", 
+                    "10"="Via Pub", 
+                    "11"="Hogar", 
+                    "12"="Otr.lug", 
+                    "99"="n/esp")
+
+# aplicación del mapeo post-2004
+df[ANIO_OCUR >= 2004, SITIO_OCUR := mapeo_post2004[SITIO_ORIGINAL]]
+
+# eliminación de columna auxiliar
+df[, SITIO_ORIGINAL := NULL]
+
+# verificación de la distribución resultante
+table(df$SITIO_OCUR)
+```
+
+
+*Derechohabiente de seguro medico* 
+
+Cada año contiene clasificaciones diferentes en el tipo de seguro medico, por lo que se recurre realizar una segmentación para una homologación de términos similar al último diccionario de datos de la EDR-24.
+
+Por ejemplo:
+
++ existen casos en donde se registran seguros en cojunto IMSS/ISSTE o ISSTE/IMSS, por lo que se asigna a la institución que aparece primeramente en la relacion. 
++ el seguro medico de las fuerzas armadas (SEDENA o SEMARNAT) se le asigna al tipo de institución medica que atiende a ambos grupos
++ los programas federales auspiciados por alguna institución de salud (IMSS o ISSTE), se les define bajo el concepto de Aseguramiento Público
+
+```{r}
+# Inspección de valores únicos de DERECHOHAB previo a recodificación.
+#df[, DERECHOHAB := as.numeric(DERECHOHAB)]
+unique(df$DERECHOHAB)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica DERECHOHAB con cinco mapeos diferenciados por periodo:
+# ≤2003 (m1), 2004–2011 (m2), 2012–2017 (m3), 2018–2021 (m4), ≥2022 (m5).
+# >> PARÁMETROS: vectores m1–m5 — según cambios institucionales del sistema
+#    de seguridad social mexicano.
+# ------------------------------------------------------------------------------
+library(data.table)
+
+# respaldo del valor original
+df[, DERECHO_ORIG := DERECHOHAB]
+
+# mapeo periodo ≤2003
+m1 <- c("1"="Ninguna", "2"="IMSS", "3"="ISSSTE", "4"="PEMEX",
+        "5"="ISSFAM", "6"="IMSS", "36"="ISSSTE", "99"="Ninguna")
+df[ANIO_OCUR <= 2003, DERECHOHAB := m1[DERECHO_ORIG]]
+
+# mapeo periodo 2004–2011
+m2 <- c("1"="Ninguna", "2"="IMSS", "3"="ISSSTE", "4"="PEMEX",
+        "5"="ISSFAM", "6"="ISSFAM", "7"="ASP", "8"="Otra", "99"="Ninguna")
+df[ANIO_OCUR >= 2004 & ANIO_OCUR <= 2011, DERECHOHAB := m2[DERECHO_ORIG]]
+
+# mapeo periodo 2012–2017
+m3 <- c("1"="Ninguna", "2"="IMSS", "3"="ISSSTE", "4"="PEMEX",
+        "5"="ISSFAM", "6"="ISSFAM", "7"="ASP", "8"="Otra", 
+        "9"="ASP", "99"="Ninguna")
+df[ANIO_OCUR >= 2012 & ANIO_OCUR <= 2017, DERECHOHAB := m3[DERECHO_ORIG]]
+
+# mapeo periodo 2018–2021
+m4 <- c("1"="Ninguna", "2"="IMSS", "3"="ISSSTE", "4"="PEMEX",
+        "5"="ISSFAM", "6"="ISSFAM", "7"="ASP", "8"="Otra", 
+        "9"="ASP", "99"="Ninguna")
+df[ANIO_OCUR >= 2018 & ANIO_OCUR <= 2021, DERECHOHAB := m4[DERECHO_ORIG]]
+
+# mapeo periodo ≥2022
+m5 <- c("1"="Ninguna", "2"="IMSS", "3"="ISSSTE", "4"="PEMEX",
+        "5"="ISSFAM", "6"="ISSFAM", "7"="ASP", "8"="Otra", 
+        "9"="ASP", "10"="ISSFAM", "99"="Ninguna")
+df[ANIO_OCUR >= 2022, DERECHOHAB := m5[DERECHO_ORIG]]
+
+# verificación de la distribución resultante
+table(df$DERECHOHAB)
+```
+
+
+*Escolaridad* 
+
+Cada año contiene clasificaciones diferentes sobre el nivel educativo, por lo que se recurre realizar una segmentación para una homologación de términos similar al último diccionario de datos de la EDR-24.
+
+Por ejemplo:
+
++ escolaridad desconocida, se define como s/escolaridad (pero podria asignarse al nivel de edad)
++ primer, segundo o tercer tramo de primaria se define simplemente como nivel primara. Mismo caso aplica al nivel inicial.
++ en los casos donde se indica el nivel educativo trunco, se le asigna al nivel educativo sin importar el status de avance.
++ la edad menor a 3 años no aplica una valoración en el sistema educativo, por lo que se le asigna al criterio de s/escolaridad.
+
+```{r}
+# Inspección de valores únicos de ESCOLARIDA previo a recodificación.
+#df[, ESCOLARIDA := as.numeric(ESCOLARIDA)]
+
+unique(df$ESCOLARIDA)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Recodifica ESCOLARIDA con tres mapeos por periodo: ≤2003, 2004–2011, ≥2012.
+# Agrupa niveles educativos en 6 categorías homologadas.
+# >> PARÁMETROS: mapeo_pre2004, mapeo_2004_2011, mapeo_2012_2023 — según
+#    diccionario EDR-24.
+# ------------------------------------------------------------------------------
+library(data.table)
+setDT(df)
+
+# conversión a character y respaldo del valor original
+df[, ESCOLARIDA := as.character(ESCOLARIDA)]
+df[, ESCOLAR_ORIG := ESCOLARIDA]
+
+# mapeo periodo ≤2003
+mapeo_pre2004 <- c(
+  "1" = "s/escol",
+  "2" = "Primaria",
+  "3" = "Primaria",
+  "4" = "Primaria",
+  "5" = "Secundaria",
+  "6" = "Bachillerato",
+  "7" = "Bachillerato",    # ← AÑADIDO
+  "8" = "Preescolar",
+  "9" = "s/escol",
+  "10" = "Superior",
+  "88" = "s/escol",
+  "99" = "s/escol"
+)
+df[ANIO_OCUR <= 2003, ESCOLARIDA := mapeo_pre2004[ESCOLAR_ORIG]]
+
+# mapeo periodo 2004–2011
+mapeo_2004_2011 <- c(
+  "1" = "s/escol",
+  "2" = "Primaria",
+  "3" = "Primaria",
+  "4" = "Secundaria",
+  "5" = "Secundaria",
+  "6" = "Bachillerato",
+  "7" = "Bachillerato",
+  "8" = "Preescolar",
+  "9" = "s/escol",
+  "10" = "Superior",
+  "88" = "s/escol",
+  "99" = "s/escol"
+)
+df[ANIO_OCUR >= 2004 & ANIO_OCUR <= 2011, ESCOLARIDA := mapeo_2004_2011[ESCOLAR_ORIG]]
+
+# mapeo periodo ≥2012
+mapeo_2012_2023 <- c(
+  "1" = "s/escol",
+  "2" = "Preescolar",
+  "3" = "Primaria",
+  "4" = "Primaria",
+  "5" = "Secundaria",
+  "6" = "Secundaria",
+  "7" = "Bachillerato",
+  "8" = "Bachillerato",
+  "9" = "s/escol",
+  "10" = "Superior",
+  "88" = "s/escol",
+  "99" = "s/escol"
+)
+df[ANIO_OCUR >= 2012, ESCOLARIDA := mapeo_2012_2023[ESCOLAR_ORIG]]
+
+# eliminación de columna auxiliar
+df[, ESCOLAR_ORIG := NULL]
+
+# verificación de la distribución resultante
+table(df$ESCOLARIDA, useNA = "always")
+```
+
+
+# BLOQUE 1: ESTADISTICA DESCIPTIVA
+
+## Conjunto de datos CDMX-LLA
+Se considera las observaciones por atributo de Residencia ya que esto aísla los casos exclusivos de la CDMX (entidad #9), esto porque cada caso se vincula conforme a su domicilio particular, principal o permanente de la persona. 
+Caso contrario, cuando se utiliza el atributo Registro que inscribe el hecho de defunción en el territorio donde sucedió el caso, sin importar el lugar del Residencia de la persona.
+
+Por otro lado, de acuerdo a la legislación mexicana la poblacion de primera infancia se considera solo los menores de 15 años (agrupaciones del 1 al 7)
+
+Y por ultimo, la LLA se clasifica en el criterio de enfermedades con la sigla C910.
+
+```{r}
+# ------------------------------------------------------------------------------
+# Filtra el subconjunto de análisis: residentes CDMX, causa LLA (C910),
+# población infantil (< 1 a 10-14 años), periodo 1998–2024.
+# >> PARÁMETROS: ENT_RESID == 9, CAUSA_DEF == "C910", grupos etarios,
+#    rango 1998:2024.
+# ------------------------------------------------------------------------------
+
+# filtro combinado para el subconjunto de estudio
+cdmx <- df[ENT_RESID == 9 & 
+           CAUSA_DEF == "C910" & 
+           EDAD_AGRU %in% c("< 1", "1-4", "5-9", "10-14") &
+           ANIO_OCUR %in% c(1998:2024)
+             ]  
+
+# conversión a data.table
+setDT(cdmx)
+```
+
+
+
+## Estado general de LLA
+
+```{r}
+# ------------------------------------------------------------------------------
+# Carga librerías para estadística descriptiva y visualización.
+# ------------------------------------------------------------------------------
+library(validate)    # reglas de validación
+library(ggplot2)     # visualización
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Define la ruta de exportación de gráficos.
+# >> RUTA LOCAL: modificar según ubicación.
+# ------------------------------------------------------------------------------
+ruta_graficos<-"~/Library/CloudStorage/GoogleDrive-jhonagaona@gmail.com/My Drive/UBA_FCE/TESIS/Graficos_ITS"
+```
+
+
+Como primera aproximación, se realiza un par de visualizaciones con el objeto de dimensionar la problemática de salud pública que guarda la LLA en la población infantil.
+
+**1. Nacional**
+
+A nivel nacional (32 entidades federativas), se observa una ascendencia de casos por LLA a partir del 2017
+
+```{r}
+# ------------------------------------------------------------------------------
+# Filtra defunciones nacionales por LLA en población infantil (1998–2024)
+# y verifica valores faltantes.
+# ------------------------------------------------------------------------------
+# seleccion de entidades con los mismos criterios de interes
+nacional<-df[df$CAUSA_DEF=="C910" & 
+            EDAD_AGRU %in% c("< 1", "1-4", "5-9", "10-14") &
+            ANIO_OCUR %in% c(1998:2024)
+            ]
+
+# suma de vacios a total dataset
+colSums(is.na(nacional))
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# Construye tabla de frecuencias anuales nacionales y gráfico de barras
+# con línea de media. Exporta PNG.
+# ------------------------------------------------------------------------------
+# construir tabla resumen por año
+nacional <- with(nacional, table(ANIO_OCUR))
+
+# construir el dataframe
+nacional<- as.data.frame(nacional)
+names(nacional)[names(nacional) == "ANIO_OCUR"] <- "Año"
+names(nacional)[names(nacional) == "Freq"] <- "Frecuencia"
+
+
+
+# grafico
+casos_nacionales<-
+  ggplot(data=nacional, 
+          aes(x=Año, y=Frecuencia)) +
+          geom_bar(stat="identity", fill= "#FD8D3C") +
+          geom_hline(yintercept = mean(nacional$Frecuencia), 
+                    color = "#A52A2A", 
+                    linetype = "dashed", 
+                    linewidth = 1) +
+          geom_text(aes(label=Frecuencia), 
+                    vjust=1.6, 
+                    color="black",
+                    size=2.3) +
+          scale_x_discrete(guide = guide_axis(angle = 90)) +
+          labs(x = "Periodo", 
+                y = "Defunciones totales", 
+                title  = "Defunciones registradas a nivel nacional",
+                subtitle = "1998-2024") +
+          theme_classic()
+
+casos_nacionales
+
+# exportar graficos en directorio
+ggsave(filename = "casos_nacionales.png", 
+       plot = casos_nacionales,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+
+Cambios de puntos observados a nivel nacional en la EDR por defunciones registradas de LLA
+```{r}
+# ------------------------------------------------------------------------------
+# Detección de puntos de cambio (PELT/BIC) sobre la serie nacional.
+# >> PARÁMETROS: method = "pelt", penalty = "BIC", frequency = 12.
+# ------------------------------------------------------------------------------
+library(tidychangepoint)
+
+# dataset de referencia
+nacional_ts <- ts(nacional$Frecuencia,
+              start = c(1998,1),
+              frequency=12)
+
+# modelo de segment
+x <- segment(nacional_ts, 
+             method = "pelt",
+             penalty = "BIC")
+
+# resultados
+tidy(x)
+```
+
+
+**2. Entidades federativas**
+
+En particular, la CDMX es la quinta entidad con mayor ocurrencia de casos en el periodo de estudio, antes de ella se encuentra Estado de México, Veracruz, Puebla y Jalisco.
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Tabla de frecuencias acumuladas por entidad, unida con catálogo de
+# abreviaturas del INEGI.
+# ------------------------------------------------------------------------------
+# seleccion de entidades con los mismos criterios de interes
+entidades<-df[df$CAUSA_DEF=="C910" & 
+                EDAD_AGRU %in% c("< 1", "1-4", "5-9", "10-14")]
+
+# construir tabla resumen por año
+entidades <- with(entidades, table(ENT_RESID))
+
+# construir el dataframe
+entidades<-as.data.frame(entidades)
+names(entidades)[names(entidades) == "ENT_RESID"] <- "Entidad"
+names(entidades)[names(entidades) == "Freq"] <- "Frecuencia"
+
+
+# relacionar las claves de entidad con sus abreviaturs
+entidades<-merge(x = entidades, 
+                 y = AGEEML_INEGI, 
+                 by = "Entidad",
+                 all = TRUE)
+
+# total de vacios
+colSums(is.na(entidades))
+```
+
+```{r}
+# eliminación de registros con NA del merge anterior
+entidades <- na.omit(entidades)
+```
+
+```{r}
+# gráfico de barras de defunciones por entidad en orden descendente
+casos_entidades<-
+  ggplot(data = entidades, 
+          aes(x = reorder(NOM_ABR, -Frecuencia), y = Frecuencia)) +
+          geom_bar(stat="identity", fill= "#FD8D3C") +
+          geom_hline(yintercept = mean(entidades$Frecuencia), 
+                    color = "#A52A2A", 
+                    linetype = "dashed", 
+                    linewidth = 1) +
+          geom_text(aes(label = Frecuencia), 
+                        color="black", 
+                        size=3, 
+                        angle = 90) +
+          scale_x_discrete(guide = guide_axis(angle = 90)) +
+          labs(x = "Entidad", 
+                y = "Defunciones totales", 
+                title  = "Defunciones registradas acumuladas por entidad",
+                subtitle = "1998-2024") +
+          theme_classic()
+
+casos_entidades
+
+# exportar graficos en directorio
+ggsave(filename = "casos_entidades.png", 
+       plot = casos_entidades,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+
+```{r}
+# suma total de defunciones nacionales acumuladas
+sum(entidades$Frecuencia)
+```
+
+```{r}
+# cuantiles de la distribución de frecuencias por entidad
+quantile(entidades$Frecuencia)
+```
+```{r}
+# asignar la etiqueta quantil sobre el dataframe
+entidades_qt<-
+  entidades %>%
+    mutate(quantile = ntile(Frecuencia, 3)) %>%
+    arrange(Frecuencia)
+
+entidades_qt
+```
+```{r}
+# gráfico lollipop de cuantiles por estado
+grafico_qt <- ggplot(entidades_qt, 
+                     aes(x = quantile, 
+                         y = NOM_ABR)) +
+  geom_point(size = 4, color = "steelblue") +
+  geom_segment(aes(x = 0, 
+                   xend = quantile, 
+                   y = NOM_ABR, 
+                   yend = NOM_ABR), 
+                  color = "gray70") +
+  labs(title = "Cuantiles por Estado",
+        x = "Cuantil",
+        y = "Estado") +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 9),
+    panel.grid.major.y = element_blank(),  # ← Elimina líneas horizontales
+    panel.grid.minor.y = element_blank()   # ← Elimina líneas menores
+  )
+
+grafico_qt
+
+# exportar graficos en directorio
+ggsave(filename = "cuantiles_estados.png", 
+       plot = grafico_qt,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# conteo de entidades por cuartil asignado
+table(entidades_qt$quantile)
+```
+
+**3. Ciudad de México (CDMX)**
+```{r}
+# gráfico de barras de defunciones anuales en la CDMX
+library(ggplot2)
+library(dplyr)
+
+# ------------------------------------------------------------------------------
+# Tabla de frecuencias anuales de la CDMX y gráfico de barras con línea
+# de media. Exporta PNG.
+# ------------------------------------------------------------------------------
+# construir un resumen de frecuencias por año
+capital <- with(cdmx, table(ANIO_OCUR))
+
+# construir el dataframe
+capital<-as.data.frame(capital)
+names(capital)[names(capital) == "ANIO_OCUR"] <- "Año"
+names(capital)[names(capital) == "Freq"] <- "Frecuencia"
+
+# grafico
+casos_cdmx<-
+  ggplot(data=capital, 
+         aes(x=Año, y=Frecuencia)) +
+         geom_bar(stat="identity", fill= "#FD8D3C") +
+         geom_hline(yintercept = mean(capital$Frecuencia), 
+                    color = "#A52A2A", 
+                    linetype = "dashed", 
+                    linewidth = 1) + 
+         geom_text(aes(label=Frecuencia), 
+                       vjust=1.6, color="black", size=3) +
+         scale_x_discrete(guide = guide_axis(angle = 90)) +
+         labs(x = "Año", 
+              y = "Defunciones totales", 
+              title  = "Defunciones registradas en la CDMX",
+              subtitle = "1998-2024") +
+          theme_classic()
+
+casos_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "casos_cdmx.png", plot = casos_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# cuantiles y terciles de las frecuencias anuales de la CDMX
+quantile(capital$Frecuencia)
+
+# asignar la etiqueta quantil sobre el dataframe
+capital %>%
+    mutate(quantile = ntile(Frecuencia, 3)) %>%
+    arrange(Frecuencia)
+```
+```{r}
+# ------------------------------------------------------------------------------
+# Detección de puntos de cambio (PELT/BIC) sobre la serie anual de la CDMX.
+# >> PARÁMETROS: method = "pelt", penalty = "BIC", frequency = 12.
+# ------------------------------------------------------------------------------
+# dataset de referencia
+cdmx_anual_ts <- ts(capital$Frecuencia,
+              start = c(1998,1),
+              frequency=12)
+
+# modelo segment
+x <- segment(cdmx_anual_ts, 
+             method = "pelt",
+             penalty = "BIC")
+
+# resultado
+tidy(x)
+```
+
+
+
+**3.1 CDMX-Alcaldias**
+
+```{r}
+# ------------------------------------------------------------------------------
+# Carga librería scales para formateo de escalas en gráficos.
+# ------------------------------------------------------------------------------
+# libreria para el calculo de escalas
+library(scales)
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# Une el dataset cdmx con el catálogo de municipios por clave de residencia.
+# ------------------------------------------------------------------------------
+# merge dataset + municipios
+cdmx<-merge(x = cdmx, 
+            y = AGEEMLM_INEGI, 
+            by = "MUN_RESID", 
+            all = TRUE)
+```
+
+```{r}
+# construir tabla resumen por año
+alcaldias <- with(cdmx, table(NOM_MUN))
+
+# construir el dataframe
+alcaldias<-as.data.frame(alcaldias)
+names(alcaldias)[names(alcaldias) == "NOM_MUN"] <- "Alcaldia"
+names(alcaldias)[names(alcaldias) == "Freq"] <- "Frecuencia"
+
+# grafico
+alcaldias_cdmx<-
+  ggplot(data=alcaldias, 
+          aes(x = reorder(Alcaldia, -Frecuencia), 
+              y = Frecuencia)) +
+          geom_bar(stat="identity", 
+                   fill= "#FD8D3C") +
+          geom_hline(yintercept = mean(alcaldias$Frecuencia), 
+                    color = "#A52A2A", 
+                    linetype = "dashed", 
+                    linewidth = 1) +
+          geom_text(aes(label = Frecuencia), 
+                        color="black", 
+                        size=3, 
+                        angle = 90) +
+          scale_x_discrete(guide = guide_axis(angle = 90)) +
+          labs(x = "Alcaldia", 
+                y = "Defunciones totales", 
+                title  = "Defunciones registradas acumuladas por alcaldia",
+                subtitle = "1998-2024") +
+          theme_classic()
+
+alcaldias_cdmx
+
+# exportar grafico en directorio
+ggsave(filename = "alcaldias_cdmx.png", plot = alcaldias_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+
+```{r}
+# cuantiles de la distribución de frecuencias por alcaldía
+quantile(alcaldias$Frecuencia)
+```
+```{r}
+# asignar la etiqueta quantil sobre el dataframe
+alcaldias_qt<-
+  alcaldias %>%
+    mutate(quantile = ntile(Frecuencia, 3)) %>%
+    arrange(Frecuencia)
+
+alcaldias_qt
+```
+
+```{r}
+# gráfico lollipop de cuantiles por alcaldía
+grafico_alcaldias_qt <- ggplot(alcaldias_qt, 
+                     aes(x = quantile, 
+                         y = Alcaldia)) +
+  geom_point(size = 4, color = "steelblue") +
+  geom_segment(aes(x = 0, 
+                   xend = quantile, 
+                   y = Alcaldia, 
+                   yend = Alcaldia), 
+                  color = "gray70") +
+  labs(title = "Cuantiles por Alcaldia",
+        x = "Cuantil",
+        y = "Alcaldia") +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 9),
+    panel.grid.major.y = element_blank(),  # ← Elimina líneas horizontales
+    panel.grid.minor.y = element_blank()   # ← Elimina líneas menores
+  )
+
+grafico_alcaldias_qt
+
+# exportar graficos en directorio
+ggsave(filename = "cuantiles_alcaldias.png", 
+       plot = grafico_alcaldias_qt,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# conteo de alcaldías por tercil asignado
+alcaldias_qt |> count(quantile)
+```
+
+
+**4. Asignación de Gasto Federalizado**
+```{r}
+# gráfico facetado del FPGC: ingresos, egresos y disponibilidad por ciclo
+# Tabla resumen formato ancho
+fondo <- fideicomiso[, .(
+  Ingresos = sum(MONTO_INGRESOS, na.rm = TRUE),
+  Egresos = sum(MONTO_EGRESOS, na.rm = TRUE),
+  Disponibilidad = sum(MONTO_DISPONIBILIDAD, na.rm = TRUE)
+), by = CICLO]
+
+# Transformar a formato largo (TABLA LARGA)
+tabla_larga <- melt(fondo, 
+                    id.vars = "CICLO", 
+                    variable.name = "Tipo", 
+                    value.name = "Monto")
+
+
+# Gráfico usando tabla_larga
+fondo_gasto <- ggplot(tabla_larga, 
+                      aes(x = as.factor(CICLO), 
+                          y = Monto, 
+                          fill = Tipo)) +
+  geom_bar(stat = "identity") +
+  facet_wrap(~Tipo, 
+             scales = "free_y", 
+             ncol = 1) +
+  scale_y_continuous(labels = comma) +
+  geom_text(aes(label = scales::comma(Monto)), 
+            vjust = 0.5,
+            hjust = -0.5,
+            color = "black",
+            size = 3, 
+            angle = 90,
+            position = position_stack(vjust = 0.5)) +
+  scale_fill_manual(values = c(
+    "Ingresos" = "#2E7D32",
+    "Egresos" = "#D32F2F", 
+    "Disponibilidad" = "#1976D2"
+  )) +
+  labs(x = "Ciclo", 
+       y = "Miles de Millones ($)", 
+       title = "Montos por Año") +
+  scale_x_discrete(guide = guide_axis(angle = 90)) +
+  theme_classic() +
+  theme(legend.position = "none")
+
+print(fondo_gasto)
+
+# Exportar
+ggsave(filename = "fondo.png", 
+       plot = fondo_gasto,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+
+```{r}
+# cálculo de la tasa de crecimiento anual compuesta (CAGR) del FPGC
+# >> PARÁMETROS: periodos 2005–2021, 2021–2023, 2005–2023
+
+# 1. Preparar datos
+fondo_largo <- melt(fondo, 
+                    id.vars = "CICLO", 
+                    variable.name = "Tipo", 
+                    value.name = "Monto")
+
+# 2. Función CAGR simple
+cagr <- function(v_ini, v_fin, años) {
+  ifelse(v_ini > 0, round(((v_fin/v_ini)^(1/años) - 1) * 100, 2), NA)
+}
+
+# 3. Calcular para todos los tipos
+resultados <- fondo_largo[, .(
+  Periodo = c("2005-2021", "2021-2023", "2005-2023"),
+  Año_Inicial = c(2005, 2021, 2005),
+  Año_Final = c(2021, 2023, 2023),
+  CAGR = c(
+    cagr(Monto[CICLO == 2005], Monto[CICLO == 2021], 16),
+    cagr(Monto[CICLO == 2021], Monto[CICLO == 2023], 2),
+    cagr(Monto[CICLO == 2005], Monto[CICLO == 2023], 18)
+  )
+), by = Tipo]
+
+print(resultados)
+```
+
+
+## Analisis Univariado
+
+A cotinuación se realizará un análisis univariado y multivariado de toda las varaibles para un mejor entendimiento del contexto sobre los casos de defunciones regitrados por LLA en la población infantil de la CDMX. Se realizará en lo máximo posible una desagregación de las variables ya que la mayor parte del conjunto de datos son de orden categorico.
+
+**1. Frecuencias relativas por genero-periodo**
+```{r}
+# carga librerías dplyr, ggplot2 y scales
+library(dplyr)
+library(ggplot2)
+library(scales)
+```
+
+
+```{r}
+# Calcular frecuencias
+gen_edad <- cdmx[, .N, by = .(ANIO_OCUR, GENERO)]
+
+# Calcular porcentaje por año
+gen_edad[, `:=`(
+  pct = N / sum(N),
+  lbl = paste0(round(N / sum(N) * 100, 0))
+), by = ANIO_OCUR]
+
+# Gráfico
+periodo_genero_cdmx <- ggplot(gen_edad, 
+                              aes(x = factor(ANIO_OCUR),
+                                  y = pct,
+                                  fill = factor(GENERO))) +
+  geom_bar(stat = "identity", position = "fill") +
+  scale_y_continuous(breaks = seq(0, 1, .5), label = percent) +
+  geom_text(aes(label = lbl), 
+            size = 3, 
+            position = position_fill(vjust = 0.5), 
+            color = "black", 
+            angle = 90) +
+  scale_x_discrete(guide = guide_axis(angle = 90)) +
+  scale_fill_manual(values = c("#FD8D3C", "#d16a0c")) +
+  labs(
+    y = "Mortalidad relativa", 
+    fill = "Género", 
+    x = "Periodo",
+    title = "Defunciones registradas en la CDMX por género y periodo",
+    subtitle = "1998-2024"
+  ) +
+  theme_classic()
+
+print(periodo_genero_cdmx)
+
+# Exportar
+ggsave(
+  filename = "genero_cdmx.png", 
+  plot = periodo_genero_cdmx,
+  width = 159, 
+  height = 100, 
+  units = "mm", 
+  dpi = "retina", 
+  path = ruta_graficos
+)
+```
+
+
+**2. Frecuencia relativa a total periodo por género**
+```{r}
+# calcular frecuencias
+genero_lla <- cdmx[, .N, by = .(GENERO)]
+
+# Calcular porcentaje
+genero_lla[, `:=`(
+  pct = N / sum(N),
+  lbl = paste0(round(N / sum(N) * 100, 0), "%")  # ← Agregar % aquí
+)]
+
+# Gráfico
+genero_lla_cdmx <- ggplot(genero_lla, aes(x = reorder(GENERO, -pct), y = pct)) + 
+  geom_bar(stat = "identity", fill = "#FD8D3C", color = "black") +
+  geom_text(aes(label = lbl), vjust = -0.25) +  # ← Cambiar pctlabel por lbl
+  scale_y_continuous(labels = percent) +
+  labs(
+    x = "Género", 
+    y = "Mortalidad relativa", 
+    title = "Defunciones totales registradas en la CDMX por género",
+    subtitle = "1998-2024"
+  ) +
+  theme_classic()
+
+print(genero_lla_cdmx)
+
+# Exportar
+ggsave(
+  filename = "genero_lla_cdmx.png", 
+  plot = genero_lla_cdmx,
+  width = 159, 
+  height = 100, 
+  units = "mm", 
+  dpi = "retina", 
+  path = ruta_graficos
+)
+```
+
+
+**3. Frecuencia relativa a total periodo por grado escolar**
+```{r}
+# Calcular frecuencias
+edu_lla <- cdmx[, .N, by = .(ANIO_OCUR, ESCOLARIDA)]
+
+# Calcular porcentaje por año
+edu_lla[, `:=`(
+  pct = N / sum(N),
+  lbl = paste0(round(N / sum(N) * 100, 0))
+), by = ANIO_OCUR]
+
+# niveles de factores
+periodos<- factor(cdmx$ANIO_OCUR)
+periodos<-levels(periodos)
+
+escolar<-factor(cdmx$ESCOLARIDA)
+escolar<-levels(escolar)
+
+# grafico de las relaciones
+
+edu_lla_cdmx<-
+ggplot(edu_lla,aes(x = factor(ANIO_OCUR, levels = periodos),
+                    y = pct,
+                    fill = factor(ESCOLARIDA,levels = escolar))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5),
+                color="black", 
+                angle = 90) + 
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#c68251","#ffc08c","#d16a0c"))+
+      labs(y = "Mortalidad relativa", 
+           fill="Escolaridad", 
+           x = "Periodo",
+           title  = "Defunciones registradas en la CDMX por grado escolar",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+edu_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "edu_lla_cdmx.png", plot = edu_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de escolaridad acumulada
+escolaridad_resumen <- cdmx[, .(
+  n = .N,
+  pct = .N / nrow(cdmx),
+  lbl = percent(.N / nrow(cdmx))
+), by = ESCOLARIDA]
+
+print(escolaridad_resumen)
+```
+
+**4. Frecuencia relativa a total periodo por rango de edades**
+```{r}
+# Calcular frecuencias
+edad_lla <- cdmx[, .N, by = .(ANIO_OCUR, EDAD_AGRU)]
+
+# Calcular porcentaje por año
+edad_lla[, `:=`(
+  pct = N / sum(N),
+  lbl = paste0(round(N / sum(N) * 100, 0))
+), by = ANIO_OCUR]
+
+# niveles de factores
+periodo<- factor(cdmx$ANIO_OCUR)
+periodo<-levels(periodo)
+
+edad<-factor(cdmx$EDAD_AGRU)
+edad<-levels(edad)
+
+# grafico de las relaciones
+edad_lla_cdmx<-
+ggplot(edad_lla,aes(x = factor(ANIO_OCUR, levels = periodo),
+                    y = pct,
+                    fill = factor(EDAD_AGRU,levels = edad))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5), 
+                color="black", 
+                angle = 90) +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#c68251","#ffc08c","#d16a0c",
+                                   "#FFBF00", "#FA5F55", "#E3735E")) +
+      labs(y = "Mortalidad relativa", 
+           fill="Edad agrupada", 
+           x = "Periodo",
+           title  = "Defunciones registradas en la CDMX por edad agrupada",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+edad_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "edad_lla_cdmx.png", plot = edad_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de edad agrupada
+edad_resumen <- cdmx[, .(
+  n = .N,
+  pct = .N / nrow(cdmx),
+  lbl = percent(.N / nrow(cdmx))
+), by = EDAD_AGRU]
+
+print(edad_resumen)
+```
+
+**5. Frecuencia relativa a total periodo por afiliación médica**
+```{r}
+# tasa relativa agrupado por segmento
+afiliacion_lla <- cdmx %>%                   
+           group_by(ANIO_OCUR, DERECHOHAB) %>%      
+                    summarize(n = n(),.groups="drop_last") %>%                
+                     mutate(pct = n/sum(n),
+                            lbl = scales::percent(pct, accuracy = 1))
+# drop %symbol
+afiliacion_lla$lbl <- gsub("%", "", afiliacion_lla$lbl)
+
+# niveles de factor
+periodo<-factor(cdmx$ANIO_OCUR)
+periodo<-levels(periodo)
+
+afiliacion<- factor(cdmx$DERECHOHAB)
+afiliacion<-levels(afiliacion)
+
+
+#grafico de % en orden ascendente
+segmed_lla_cdmx<-
+ggplot(afiliacion_lla,aes(x = factor(ANIO_OCUR, levels = periodo),
+                          y = pct,
+                         fill = factor(DERECHOHAB,levels = afiliacion))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5), 
+                color="black", 
+                angle = 90) +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#ff8000", "#c68251","#ffc08c","#d16a0c",
+                                   "#FFBF00", "#C04000", "#E3735E"))+
+      labs(y = "Mortalidad relativa", 
+           fill="Seguro médico", 
+           x = "Periodo",
+           title  = "Defunciones registradas en la CDMX seguro médico",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+segmed_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "segmed_lla_cdmx.png", plot = segmed_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de afiliación médica acumulada
+cdmx %>%                   
+  group_by(DERECHOHAB) %>%      
+  summarize(n = n()) %>%                
+  mutate(pct = n/sum(n), lbl = scales::percent(pct)) %>%
+  arrange(n)
+```
+
+**6. Frecuencia relativa a total periodo por asistencia médica**
+```{r}
+# tasa relativa agrupado por segmento
+asistencia_lla <- cdmx %>%                   
+           group_by(ANIO_OCUR, ASIST_MEDI) %>%      
+                    summarize(n = n(),.groups="drop_last") %>%                
+                     mutate(pct = n/sum(n),
+                            lbl = scales::percent(pct, accuracy =1))
+
+# drop %symbol
+asistencia_lla$lbl <- gsub("%", "", asistencia_lla$lbl)
+
+# niveles de factor
+periodo<-factor(cdmx$ANIO_OCUR)
+periodo<-levels(periodo)
+
+asistmed<- factor(cdmx$ASIST_MEDI)
+asistmed<-levels(asistmed)
+
+#grafico de % en orden ascendente
+asistencia_lla_cdmx<-
+ggplot(asistencia_lla,aes(x = factor(ANIO_OCUR, levels = periodo),
+                          y = pct,
+                         fill = factor(ASIST_MEDI,levels = asistmed))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5), 
+                color="black", 
+                angle = 90) +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#C76E00", "#ffc08c"))+
+      labs(y = "Mortalidad relativa", 
+           fill="Asistencia médica", 
+           x = "periodo",
+           title  = "Defunciones registradas en la CDMX por asistencia médica",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+asistencia_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "asistencia_lla_cdmx.png", plot = asistencia_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de asistencia médica acumulada
+cdmx %>%                   
+group_by(ASIST_MEDI) %>%      
+summarize(n = n()) %>%
+  mutate(pct = n/sum(n), lbl = scales::percent(pct))
+```
+
+**7. Frecuencia relativa a total periodo por sitio de ocurrencia**
+
+```{r}
+# tasa relativa agrupado por segmento
+ocurrencia_lla <- cdmx %>%                   
+           group_by(SITIO_OCUR, GENERO) %>%      
+                    summarize(n = n(),.groups="drop_last") %>%                
+                     mutate(pct = n/sum(n),
+                            lbl = scales::percent(pct, accuracy=1))
+
+# drop %symbol
+ocurrencia_lla$lbl <- gsub("%", "", ocurrencia_lla$lbl)
+
+# el periodo deber considerarse como factor + nivel
+ocurrencia<- factor(cdmx$SITIO_OCUR)
+ocurrencia<-levels(ocurrencia)
+
+#grafico de % en orden ascendente
+
+ocurrencia_lla_cdmx<-
+ggplot(ocurrencia_lla,aes(x = factor(SITIO_OCUR, levels = ocurrencia),
+                          y = pct,
+                         fill = factor(GENERO,
+                                       levels = c("femenino",
+                                                  "masculino")))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 2.5, 
+                position = position_fill(vjust =0.5), 
+                color="black") +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#C76E00"))+
+      labs(y = "Mortalidad relativa", 
+           fill="Género", 
+           x = "Sitio de ocurrencia",
+           title  = "Defunciones registradas en la CDMX por género y sitio de ocurrencia",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+ocurrencia_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "ocurrencia_cdmx.png", plot = ocurrencia_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de sitio de ocurrencia acumulado
+cdmx %>%
+  group_by(SITIO_OCUR) %>%
+  summarize(n = n()) %>%
+  mutate(pct = n/sum(n),lbl = scales::percent(pct)) %>%
+  arrange(n)
+```
+
+**8. Frecuencia relativa a total periodo por densidad poblacional**
+```{r}
+# frecuencias relativas por densidad poblacional y género. gráfico apilado 100%
+# tasa relativa agrupado por segmento
+loc_lla <- cdmx %>%                   
+           group_by(TLOC_RESID,GENERO) %>%      
+                    summarize(n = n(),.groups= "drop_last") %>%                
+                     mutate(pct = n/sum(n),
+                            lbl = scales::percent(pct, accuracy = 1))
+# drop %symbol
+loc_lla$lbl <- gsub("%", "", loc_lla$lbl)
+
+# el periodo deber considerarse como factor + nivel
+localidad<- factor(cdmx$TLOC_RESID)
+localidad<-levels(localidad)
+
+#grafico de % en orden ascendente
+
+localidad_lla_cdmx<-
+ggplot(loc_lla,aes(x = factor(TLOC_RESID, levels = localidad),
+                  y = pct,
+                  fill = factor(GENERO,levels = c("femenino",
+                                                  "masculino")))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5),
+                angle = 90,
+                color="black") +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#C76E00"))+
+      labs(y = "Mortalidad relativa", 
+           fill="Género", 
+           x = "Tamaño de localidad de residencia",
+           title  = "Defunciones registradas en la CDMX por género y tamaño de localidad",
+           subtitle = "1998-2024") +
+      theme_classic()
+
+localidad_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "localidad_lla_cdmx.png", plot = localidad_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+```{r}
+# resumen tabular de densidad poblacional acumulada
+cdmx %>%
+  group_by(TLOC_RESID) %>%
+  summarize(n = n()) %>%
+  mutate(pct = n/sum(n),lbl = scales::percent(pct)) %>%
+  arrange(n)
+```
+
+**9. Frecuencia relativa a total periodo por municipios de la CDMX**
+```{r}
+# frecuencias relativas por municipio y género. gráfico apilado 100%
+# tasa relativa agrupado por segmento
+mun_lla <- cdmx %>%                   
+           group_by(NOM_MUN, GENERO) %>%      
+                    summarize(n = n(),.groups= "drop_last") %>%                
+                     mutate(pct = n/sum(n),
+                            lbl = scales::percent(pct,accuracy = 1))
+# drop %symbol
+mun_lla$lbl <- gsub("%", "", mun_lla$lbl)
+
+# el periodo deber considerarse como factor + nivel
+municipio<- factor(cdmx$NOM_MUN)
+municipio<-levels(municipio)
+
+#grafico de % en orden ascendente
+
+municipio_lla_cdmx<-
+ggplot(mun_lla,aes(x = factor(NOM_MUN, levels = municipio),
+                  y = pct,
+                  fill = factor(GENERO))) +
+      geom_bar(stat = "identity", position = "fill") +
+      scale_y_continuous(breaks = seq(0, 1,.5), label = percent) +
+      geom_text(aes(label = lbl),
+                size = 3, 
+                position = position_fill(vjust =0.5),
+                angle = 90,
+                color="black") +
+      scale_x_discrete(guide = guide_axis(angle = 90)) +
+      scale_fill_manual(values = c("#FD8D3C", "#C76E00")) +
+      labs(y = "Mortalidad relativa", 
+           x = "Municipios",
+           fill="Género",
+           title  = "Defunciones registradas en la CDMX por género y municipio",
+           subtitle = "1998-2024") + 
+      theme_classic()
+
+municipio_lla_cdmx
+
+# exportar graficos en directorio
+ggsave(filename = "municipio_lla_cdmx.png", plot = municipio_lla_cdmx,
+       width = 159, height = 100, units = "mm", dpi = "retina", 
+       path = ruta_graficos)
+```
+
+## Analisis Multivariado
+
+**1. Test de independencia**
+
+Se procederá a realizarán los test de variables categóricas: independencia y exactitud de fisher. Esto, con el objeto de conocer posibles relaciones entre las variables y, consecuentemente, buscar literatura que atienda dichos resultados. 
+Se considera el "genero" como la variable grupo, y salida (outcome) las otras variables categóricas 
+
+El test de independencia, de uso más frecuente para el análisis de datos categóricos, refiere al supuesto de que dos variables son independientes entre si. Transversalmente, la pregunta de investigación es: saber si los resultados son independientes del grupo al que se encontraba referido. Para ello se tienen dos hipotesis: 
+
++ HO: las variables son independientes, y son de proporciones similares entre ellas (p-value > 0.05). Es decir, la "[Variable 1] no esta asociada con la [Variable 2]"
++ H1: las variables no son independientes, no son de proporciones similares entre ellas (p-value < 0.05). Es decir, la "[Variable 1] esta asociada con la [Variable 2]"
+
+```{r}
+req <- substitute(require(x, character.only = TRUE))
+libs<-c("sjPlot")
+sapply(libs, function(x) eval(req) || {install.packages(x); eval(req)})
+```
+
+Las salidad que proporciona el summary son:
+χ² = Chi-cuadrado
+df= grados de libertad (filas x columnas)
+Fisher's p = P-valor < 0.05
+Cramer's V = Fuerza de asociación | 0.10 > 0.50 |
+
+```{r}
+# tests de independencia (chi-cuadrado/Fisher) para combinaciones de
+# variables categóricas mediante tab_xtab()
+# >> PARÁMETRO: ver_tabla(6) — cambiar índice 1–6 para cada combinación
+library(sjPlot)
+# Definir ruta
+
+# Lista de combinaciones de variables
+tablas <- list(
+  #1
+  list(var1 = "DERECHOHAB", var2 = "GENERO", 
+       nombre = "Derecho habiente-Género"),
+  #2
+  list(var1 = "DERECHOHAB", var2 = "TLOC_RESID", 
+       nombre = "Tamaño de localidad-Derecho habiente"),
+  #3
+  list(var1 = "DERECHOHAB", var2 = "ESCOLARIDA", 
+       nombre = "Derecho habiente-Escolaridad"),
+  #4
+    list(var1 = "DERECHOHAB", var2 = "EDAD_AGRU", 
+       nombre = "Derecho habiente-Edad"),
+  #5
+    list(var1 = "SITIO_OCUR", var2 = "GENERO", 
+       nombre = "Sitio de ocurrencia-Género"),
+  #6
+   list(var1 = "NOM_MUN", var2 = "GENERO", 
+       nombre = "Alcaldīa-Género")
+)
+
+# Crear todas las tablas
+ver_tabla <- function(n) {
+  tab <- tablas[[n]]
+  
+  tab_xtab(
+    var.row = cdmx[[tab$var1]], 
+    var.col = cdmx[[tab$var2]], 
+    title = paste(tab$var1, "×", tab$var2),
+    show.row.prc = TRUE,
+    show.cell.prc = TRUE,
+    show.col.prc = TRUE,
+    show.summary = TRUE,
+    statistics = "auto",
+    drop.empty = TRUE,
+    show.na = FALSE,
+  )}
+
+ver_tabla(6)
+```
+
+
+*Extra: test de independencia & efecto tamaño*
+
+Test de independencia
+En caso de que se significativa la asociación, se puede explorar de forma individualizada con el siguiente codigo
+```{r}
+# test de independencia individualizado (código comentado)
+library(gmodels)
+
+#CrossTable(cdmx$DERECHOHAB, cdmx$GENERO, 
+#           prop.t=TRUE, 
+#            prop.r=TRUE, 
+#            prop.c=TRUE, 
+#            format="SPSS")
+```
+
+Test de efecto tamaño
+
+Comprobación de las relaciones cuando el chi-square se encuentre muy cercano al nivel de confianza, y con ello descartar todo posible sesgo en las métricas
+```{r}
+# test de efecto tamaño Cohen's w (código comentado)
+# nivel genero-derechohabiente
+#gen_med<-ftable(xtabs(~ DERECHOHAB + GENERO, data = cdmx))
+
+# Cohen's w
+#n <- sum(gen_med)
+#k <- min(dim(gen_med)) - 1
+#X2 <- chisq.test(gen_med, 
+#                 simulate.p.value = TRUE)$statistic
+#w <- sqrt(X2 / (n * k))
+#w
+```
+
+# BLOQUE 2: TS
+
+## Arreglos
+Originalmente, se consideraban la desagregación a nivel mensual, pero solo es aplicable en terminos de defunciones registradas. Por lo que este apartado seguirá conservandose para su referencia y estimación del pronóstico como ejercició adicional, pero ello no significa que se incluya para la TBM.
+
+**1. Valores faltantes**
+
+Dado que se trabajará con series de tiempo, es necesario verificar las fechas faltantes a lo largo de la serie con la cual se pretende trabajar. Por ello, es necesario realizar una tabla calendario, y sobre esta vincular las fechas faltantes del conjunto de datos. 
+
+```{r}
+# tabla calendario mensual desde 1998-01 hasta 2024-12
+# >> PARÁMETROS: fechas de inicio 1998-01-01 y fin 2024-12-01
+library(data.table)
+
+# tabla calendario mensual: inicio y fin
+calendario <- data.table(fecha_mes = seq.Date(as.Date("1998-01-01"),
+                                     as.Date("2024-12-01"), 
+                                     by = "month")
+)
+```
+
+
+**2. Construcción del conjunto de datos.**
+
+Construir el conjunto de observaciones
+```{r}
+# tabla de frecuencias mensuales de defunciones por LLA en CDMX
+# extraer las fechas del conjunto de datos original (conteo de eventos)
+cdmx_mensual<- with(cdmx, table(fecha_mes))
+
+# resumir el conteo de eventos
+cdmx_lla<-as.data.frame(cdmx_mensual)
+
+# construir el data frame
+cdmx_lla$fecha_mes<-as.Date(cdmx_lla$fecha_mes)
+
+# columna de conteo de eventos a nivel mensual
+names(cdmx_lla)[names(cdmx_lla) == "Freq"] <- "Casos"
+```
+
+
+
+**3. Dato faltantes: fechas y registros**
+
+1. fechas faltantes
+```{r}
+# verificación de fechas faltantes en la serie mensual
+library(padr)
+pad(cdmx_lla)
+```
+
+2. valores ausentes
+
+Se realiza una unión sobre el conjunto de datos original con respecto a la tabla calendario. Se observa que existen al menos 16 datos faltantes, que presumiblemente pueden corresponder a los registros de fallecimiento con fecha desconocida. (Previamente se habían omitido los registros con fecha desconocida)
+```{r}
+# unión de la serie mensual con tabla calendario para identificar
+# meses sin registros
+# merge de calendario y EDR
+merged_df <- merge(cdmx_lla,
+                   calendario, 
+                   by = "fecha_mes", all = TRUE)
+
+# conjunto de datos a trabajar
+capital<-merged_df
+
+colSums(is.na(capital))
+```
+
+3.1 La columna fecha no es un atributo per-se en el conjunto de datos a estudiar, por lo que debe de colocarse como columna indice (nivel de observaciones), y con ello preservar las variables de estudio en su espacio correspondiente
+```{r}
+# conversión de columna fecha a índice de filas
+library(tibble)
+
+# indicar la columna que pasa a index
+capital <- capital |> column_to_rownames(var = 'fecha_mes')
+```
+
+Permitiendo así, observar los casos faltantes sobre la serie de tiempo
+```{r}
+# visualización de distribución de valores faltantes y tamaño de gaps
+library(imputeTS)
+
+# momentos con datos faltantes
+ggplot_na_distribution(capital)
+
+# valores consecuentes faltantes en la serie
+ggplot_na_gapsize(capital)
+```
+
+**4. Impputación de valores faltantes**
+
+Se procede a realizar una imputación de datos, bajo el metodo de suavizamiento de Kalman bajo el modelo estructural de maxima verosimilitud. 
+```{r}
+# imputación de valores faltantes mediante suavizamiento de Kalman
+# >> PARÁMETRO: model = "StructTS"
+# imputación de kalman
+capital <- na_kalman(capital,
+                     model = "StructTS")
+
+# redondear los valores estimados
+capital$Casos<-round(capital$Casos, 
+                     digits = 0)
+
+colSums(is.na(capital))
+```
+
+## TBM
+
+Originalmente el conjunto de datos sólo indica la frecuencia/conteo de casos por fallecimiento asociado por LLA para la CDMX. En ese sentido, para construir la tasa cruda de mortalidad asociada por dicha enfermedad, se recurre a la siguiente formula (Week, R. J. 2005. Encyclopedia of Social Measure): 
+
+TBM = [d (numero de muertes ocurridas en el año de interés) / p (población total en el año de referencia)] *1 000
+
+La razón por la cual se trabaja con la TBM, es por las siguientes cuestiones:
+
++ no se encuentra disponible la información de carácter público sobre el mecanismo del FPCG a nivel individuo, y por lo tanto no se puede conocer las características de las personas que recibieron tratamiento.
++ la TBM agrupa por igual a los eventos ocurridos, sin importar cuestiones socio demográficas. Es una tasa general de mortalidad.
++ la EDR desagrega las cuestiones socio demográficas de cada defunción y aunque es posible realizar una vinculación de la tasa de mortalidad a nivel género; esto conllevaría que ante tasas poblacionales diferentes, resultaría que el mecanismo de FPCG fue exitoso en uno u otro grupo. Por eso, la literatura recomienda que ante comparaciones de grupos (que no es el caso de la investigación), se realice métodos experimentales (grupos de control y de intervención).  
+
+
+**2. Calculo de la TBM**
+
+La población estimada a mitad de año se encuentra expresada en millones de habitantes, por lo que conviene convertirlo en una razon de 10 mil habitantes con el objeto de que la cifra se manejable
+
+```{r}
+# tabla anual de defunciones, unida con población a mitad de año
+# Convertir dataframe mensual a anual directamente
+casos_lla_cdmx<-cdmx[, .N, by = .(ANIO_OCUR)]
+setnames(casos_lla_cdmx, "ANIO_OCUR", "año")
+setnames(casos_lla_cdmx, "N", "def_rgstr_cdmx")
+
+
+# union de datasets
+cdmx_lla <- merge(casos_lla_cdmx, 
+                       pob_total_cdmx, 
+                       by = "año", 
+                       all.x = TRUE)
+# poblacion expresada en unidades de cien mil habiantes
+cdmx_lla$pob_cien_miel <-cdmx_lla$poblacion_cdmx / 10000
+
+cdmx_lla
+```
+
+Luego, el calculo de la tasa se multiplica por 1mil para que el resultado se pueda expresarse en una relacion de miles de habitantes por cada caso de defuncion registrada mensualmente (como lo sugiere la formula de la TBM)
+```{r}
+# cálculo de la TBM anual: (defunciones / pob_100k) × 1000
+cdmx_tbm = copy(cdmx_lla)
+
+# tasa calculada por formula
+cdmx_tbm$TBM <- (cdmx_tbm$def_rgstr_cdmx / cdmx_tbm$pob_cien_miel) * 1000
+
+# casos completos
+cdmx_tbm<-cdmx_tbm[complete.cases(cdmx_tbm),]
+
+cdmx_tbm
+```
+
+Seleccionamos solo la variable a trabajar en las series de tiempo
+```{r}
+# selección de columnas y creación del objeto de serie de tiempo anual
+# >> PARÁMETROS: start = c(1998,1), frequency = 1
+# selección por posición df
+cdmx_tbm<-copy(cdmx_tbm[,c(1,5)])
+
+# construccion de ts del conjunto de datos original
+cdmx_tbm_ts <- ts(cdmx_tbm$TBM,
+              start = c(1998,1),
+              frequency=1)
+```
+
+
+## Validación de la serie
+
+La serie de la TBM debe de reunir requisitos mínimos a fin de que los resultados sean fiables y optimos.
+[Guia de validación](https://rpubs.com/JREngineering/1187127)
+
+**1. Linealidad**
+
+1.1 Test de linealidad
+
+Una serie de tiempo lineal significaría que el conjunto de datos muestra una estructura regular en el tiempo; una serie de tiempo no-lineal se referirá a que los patrones de cambio desvían una linea de tendencia. Cada uno por su parte, contempla estrategias diferenciadas para su análisis.
+
+El test de linealidad vía Nomralización Bispectrum reproduce un gráfico de probabilidades donde se asume que la serie se encuentra bajo un proceso linea con innovaciones de iid. Donde:
+
++ H0: el bispectrum es constante sobre toda las frecuencias, ergo, los datos provienen de procesos lineal con innovaciones de i.i.d
++ H1: contrario a H0
+```{r}
+# test de linealidad vía normalización del bispectrum
+library(astsa)
+
+# test de linearidad
+linear_bi <- test.linear(cdmx_tbm_ts,
+                         color  = TRUE,
+                         detrend = FALSE,
+                         main   = NULL)
+
+```
+
+```{r}
+# réplica manual paso a paso del cálculo interno de test.linear()
+# >> PARÁMETRO: exponente 0.49 para tamaño de segmento
+# esto se obtiene al acceder via: getAnywhere(test.linear)
+
+# Replica exactamente el código interno de test.linear
+x <- cdmx_tbm_ts - mean(cdmx_tbm_ts)
+N <- length(x)
+L <- floor(N^0.49)
+P <- floor(N/L)
+
+X <- matrix(NA, L, P)
+for (p in 1:P) {
+  strt <- (p - 1) * L + 1
+  endd <- p * L
+  X[, p] <- fft(x[strt:endd]) / sqrt(L)
+}
+X <- X[-1, ]
+S <- rowSums(Mod(X)^2) / N
+L1 <- floor((L - 1) / 2)
+
+G <- matrix(as.complex(0), L1, L1)
+for (k1 in 1:L1) {
+  for (k2 in 1:L1) {
+    u <- 0
+    for (p in 1:P) {
+      u <- X[k1, p] * X[k2, p] * X[L - (k1 + k2), p] + u
+    }
+    G[k1, k2] <- u / (sqrt(S[k1] * S[k2] * S[k1 + k2]) * N)
+  }
+}
+
+# Estadístico por par de frecuencias
+Test <- 2 * N^(-1 + 2 * 0.49) * abs(G)^2
+
+# Parámetro de no-centralidad
+lamhat <- mean(Test)
+
+# Resumen final
+cat("Estadístico Test (matriz):\n"); print(Test)
+cat("\nlamhat (ncp):", lamhat, "\n")
+cat("p-values verificados:\n")
+print(pchisq(Test, df = 2, ncp = lamhat, lower.tail = FALSE))
+```
+
+> Conclusiones:
+> - la serie de tiempo es lineal a lo largo del horizonte de tiempo
+
+1.2. Tests de no-linealidad
+
+Los tests de no-linealidad asumen que la serie de tiempo no es lineal, cuando: 
+
++H0: serie lineal (p-value > 0.05)
++H1: serie no lineal (p-value < 0.05)
+```{r}
+# tests de no-linealidad
+library(nonlinearTseries)
+
+# función de no-linearidad
+nonlinearityTest(cdmx_tbm_ts, verbose = TRUE)
+```
+> Conclusiones:
+>- los tests de no-linearidad confrman que la serie de tiempo es lineal
+
+1.3. Datos subrogados
+
+En esencia, el test genera severos datos sustitutos para luego después ser comparados con valores de una estadística discriminante entre los datos originales y subrogados
+
++ H0: la series es un proceso lineal gausiano
++ H1: la serie no es un proceso lineal gausiano
+```{r}
+# test de datos subrogados para proceso lineal gaussiano
+# >> PARÁMETROS: significance = 0.05, one.sided = FALSE
+# función de datos subrrogados
+surrogateTest(cdmx_tbm_ts,
+              significance = 0.05,
+              one.sided = F,
+              FUN = timeAsymmetry, 
+              do.plot= TRUE, 
+              verbose = TRUE)
+```
+> Conclusion:
+> - Data comes from a linear stochastic process
+
+
+**2. Descomposición**
+
+1. Descomposición clásica.
+
+Tanto una descomposición de orden aditivo o multiplicativo, se realiza mediante medias móviles para cada unidad de tiempo sobre todo los periodos. Esto conlleva que se omitan unidades de tiempo tanto al inicio y final del periodo por la venta de tiempo simétrica con igualdad de pesos.
+
+1.1 Funciones de componentes Aditivas/Multiplicativas
+```{r}
+# descomposición clásica aditiva/multiplicativa (no se ejecuta: if(FALSE))
+library(TSstudio)
+
+#descomposición multiplicatica/aditiva
+if(FALSE) {
+ts_decompose(cdmx_tbm_ts, type = "both", showline = TRUE)
+# componentes de la ts en data.frame
+additive_compnt_cdmx<-decompose(cdmx_tbm_ts, 
+                                   type = c("additive"), 
+                                    filter = NULL)
+
+# componentes de la ts en data.frame
+multiplicative_compnt_cdmx<-decompose(cdmx_tbm_ts, 
+                                      type = c("multiplicative"), 
+                                      filter = NULL)
+}
+```
+
+
+
+**2. Descomposición por método STL**
+
+Para efectos de la investigación, utilizaremos el metodo conocido como "Seasonal and Trend decomposition using Loess". Las ventajas de esta descomposición son las siguientes (Hyndman, R.J., & Athanasopoulos, G., 2021):
+
++ maneja cualquier tipo de estacionalidad
++ el componente estacional puede definirse por el usuario
++ la uniformidad de la tendencia-ciclo puede ser controlada por el usuario
++ los outliers usualmente no afectan la tendencia-ciclo y la estacionalidad.
++ no se omiten unidades de tiempo al llevar a cabo las estimaciones de descomposción. 
+
+```{r}
+# número de periodos completos en la serie
+# Verificar que tienes al menos 2 periodos
+n_periodos <- length(cdmx_tbm_ts) / frequency(cdmx_tbm_ts)
+
+cat("Número de periodos:", n_periodos, "\n")
+```
+
+```{r}
+# descomposición STL (no se ejecuta: if(FALSE))
+# >> PARÁMETROS: s.window = 7, t.window = 13, robust = TRUE
+# funcion stl
+if(FALSE) {
+stl_decomp <- stl(cdmx_tbm_ts, 
+                    s.window = 7,      # Ventana móvil
+                    t.window = 13,     # Suavizado de tendencia
+                    robust = TRUE)
+
+# informe
+summary(stl_decomp)
+}
+```
+
+```{r}
+# gráfico de la descomposición STL (no se ejecuta)
+if(FALSE) {
+plot(stl_decomp)
+
+stl_decomp$time.series
+}
+```
+> Conclusiones: 
+
+> + la serie de tiempo no exhibe una tendencia definida, es aleatoria su comportamiento.  
+> + las variaciones atribuidas al componente estocástico de residual/reminder son considerablemente altas. 
+
+
+
+**3. Distribución de los datos**
+
+```{r}
+# histograma de la distribución de la serie TBM original
+hist(cdmx_tbm_ts)
+```
+
+~~Con el fin de evaluar el grado de ajuste del método (normalidad), se realizará la evaluación sobre la serie irregular (que elimina la tendencia y estacionalidad) resultante de la descomposición del método STL con el objeto de saber si esta serie es realmente aleatoria~~
+
+Distribución de normalidad:
+
++ H0: distribución normal (p-vlue > 0.05)
++ H1: distribución no normal (p-value < 0.05)
+
+1. Test's
+```{r}
+# cinco tests de normalidad sobre la serie TBM original
+library(nortest)
+# Kolmogorov-Smirnov test
+ks.test(cdmx_tbm_ts, "pnorm")
+
+# Cramer-von Mises normality test
+cvm.test(cdmx_tbm_ts)
+
+# Jarque Bera Test
+library(tseries)
+jarque.bera.test(cdmx_tbm_ts)
+
+# Anderson-Darling normality test
+ad.test(cdmx_tbm_ts)
+
+# Shapiro-Francia normality test
+sf.test(cdmx_tbm_ts)
+```
+2. Q-Q Plot
+```{r}
+# QQ-Plot de la serie TBM contra distribución normal teórica
+qqnorm(cdmx_tbm_ts)
+qqline(cdmx_tbm_ts, col = "red")
+```
+
+3. Conocer el tipo de distribución de la serie
+```{r}
+# gráfico de Cullen-Frey para identificar familia de distribución
+# >> PARÁMETRO: boot = 500
+library(fitdistrplus)
+
+# distirbución sobre la TBM
+descdist(cdmx_tbm$TBM, discrete = FALSE, boot = 500)
+```
+
+---
+
++Inicio
+Este apartado utiliza los datos originales del EDR, sin modificación alguna
+```{r}
+# gráfico de Cullen-Frey sobre conteos originales mensuales
+# >> PARÁMETRO: boot = 500
+#distribución sobre serie original
+descdist(capital$Casos, discrete = FALSE, boot = 500)
+```
+```{r}
+# ajuste de distribuciones continuas (lognormal, gamma, Weibull)
+# con tabla de bondad de ajuste y panel diagnóstico
+library(fitdistrplus)
+
+# --- 1. Ajustar las tres distribuciones candidatas ---
+# IMPORTANTE: las tres requieren valores estrictamente positivos.
+
+x<-capital$Casos
+
+fit_lnorm  <- fitdist(x, distr = "lnorm")
+fit_gamma  <- fitdist(x, distr = "gamma")
+fit_weibull <- fitdist(x, distr = "weibull")
+
+# --- 2. Resumen numérico: parámetros estimados + AIC/BIC ---
+# El AIC y BIC más bajo indica mejor ajuste penalizado por complejidad
+summary(fit_lnorm)
+summary(fit_gamma)
+summary(fit_weibull)
+
+# Tabla comparativa directa (muy útil para la tesis)
+gofstat(list(fit_lnorm, fit_gamma, fit_weibull),
+        fitnames = c("Lognormal", "Gamma", "Weibull"))
+
+# --- 3. Comparación visual en un solo panel (4 gráficos) ---
+# Esto genera: density plot, CDF, QQ-plot y PP-plot
+# superpuestos para las tres distribuciones
+par(mfrow = c(2, 2))  # layout 2x2
+
+denscomp(list(fit_lnorm, fit_gamma, fit_weibull),
+         legendtext = c("Lognormal", "Gamma", "Weibull"),
+         main = "Densidad empírica vs ajustadas")
+
+cdfcomp(list(fit_lnorm, fit_gamma, fit_weibull),
+        legendtext = c("Lognormal", "Gamma", "Weibull"),
+        main = "CDF empírica vs ajustadas")
+
+qqcomp(list(fit_lnorm, fit_gamma, fit_weibull),
+       legendtext = c("Lognormal", "Gamma", "Weibull"),
+       main = "Q-Q Plot")
+
+ppcomp(list(fit_lnorm, fit_gamma, fit_weibull),
+       legendtext = c("Lognormal", "Gamma", "Weibull"),
+       main = "P-P Plot")
+
+par(mfrow = c(1, 1))  # restaurar layout
+```
+```{r}
+# ajuste de distribuciones Poisson y binomial negativa
+# Si x son conteos enteros
+fit_pois <- fitdist(x, distr = "pois")
+fit_nbinom <- fitdist(x, distr = "nbinom")
+
+gofstat(list(fit_pois, fit_nbinom),
+        fitnames = c("Poisson", "Neg. Binomial"))
+```
++Fin
+
+---
+
+> Conclusiones:
+> + se rechaza H0 en todo los tests de normalidad
+> + qqplot muestra una distribución no aceptable de la normalidad de los datos
+
+[Descomposición temporal de la serie](https://rpubs.com/PacoParra/289564)
+
+
+---
+
+*Corrección en la distribución.*
+
+Antes de continuar, es necesario realizar una corrección sobre la serie de tiempo con el objeto de obtener mejores estimaciones en las evaluaciones previas a la construcción del pronóstico y en el diseño del modelo ITS. 
+
+Para ello, se recurre a una serie de transformaciones mediante estadística de normalidad a fin de evaluar la mejor transformación posible en la serie.
+[Lista de transformaciones](https://rpubs.com/JairoAyala/TNM)
+[Best normalizer package](https://cran.r-project.org/web/packages/bestNormalize/vignettes/bestNormalize.html)
+[Normalizing Transformation Functions](https://petersonr.r-universe.dev/bestNormalize)
+
+```{r}
+# selección automática de la mejor transformación de normalidad
+# >> PARÁMETRO: loo = TRUE (validación cruzada leave-one-out)
+library(bestNormalize)
+# función
+BN_obj<-bestNormalize(cdmx_tbm_ts, 
+                      loo = TRUE)
+BN_obj
+
+# histograma
+hist(BN_obj$x.t,main="Transformación OQR",xlab="",ylab=" ")
+```
+De acuerdo con las estadísticas de normalidad, la mejor transformación de los datos originales corresponde del tipo orderNorm (ORQ).
+
+Transformaciones y back-transformation de la TBM
+```{r}
+# transformación ORQ de la serie TBM y verificación de la inversión
+# Perform transformation
+cdmx_tbm_ts_oqr <- predict(BN_obj)
+head(cdmx_tbm_ts_oqr)
+
+# Perform BACK-TRANSFORMATION
+head(predict(BN_obj, newdata = cdmx_tbm_ts_oqr, inverse = TRUE))
+```
+
+Por procedimiento, se valida la serie en términos de distribución
+
+Descomposición por STL
+```{r}
+# descomposición STL sobre serie ORQ (no se ejecuta)
+# funcion STL
+if(FALSE){
+stl_decomp_oqr<- stl(cdmx_tbm_ts_oqr, 
+                     s.window = "periodic", 
+                     robust = TRUE)
+
+plot(stl_decomp_oqr)
+}
+```
+
+Test de distribución
+```{r}
+# cinco tests de normalidad sobre la serie transformada ORQ
+# Kolmogorov-Smirnov test
+ks.test(cdmx_tbm_ts_oqr, "pnorm")
+
+# Cramer-von Mises normality test
+cvm.test(cdmx_tbm_ts_oqr)
+
+# Jarque Bera Test
+library(tseries)
+jarque.bera.test(cdmx_tbm_ts_oqr)
+
+# Anderson-Darling normality test
+ad.test(cdmx_tbm_ts_oqr)
+
+# Shapiro-Francia normality test
+sf.test(cdmx_tbm_ts_oqr)
+```
+QQ-plot
+```{r}
+# QQ-Plot de la serie ORQ contra distribución normal teórica
+qqnorm(cdmx_tbm_ts_oqr)
+qqline(cdmx_tbm_ts_oqr, col = "red")
+```
+
+
+Confirmación sobre el tipo de distribución
+```{r}
+# distribución de la serie ORQ (no se ejecuta)
+library(healthyR.ts)
+if(FALSE){
+# time serie transformed to data frame
+x<- ts_to_tbl(cdmx_tbm_ts_oqr)
+
+# función de distribución
+descdist(x$value, 
+         discrete = FALSE, 
+         boot = 500)
+}
+```
+
+
+> Conclusiones: 
+
+> + se validan H0 en todo los tests de normalidad
+> + qqplot muestra una normalidad excelente de los datos transformados
+> Una vez realizado la transformación de la serie de tiempo por el método de OQR, ésta pasará a ser la nueva serie de tiempo a trabajar 
+
+---
+
+**4. Outliers**
+```{r}
+# carga librerías para detección de outliers
+library(tidyverse)
+library(anomalize)
+library(fpp2)
+```
+
+Para la detección de outliers potenciales se estima mediante dos vias: supsum para series no estacionales, y una descomposición periódica de stl para series estacionales.En caso de hallarse ouliers, se deberá de utilizar la función tsclean()
+```{r}
+# detección de valores atípicos en la serie ORQ
+# función de outliers
+tsoutliers(cdmx_tbm_ts_oqr)
+```
+> Conclusión:la serie de tiempo no presenta outliers.
+
+**5. Tendencia**
+
+Con el objeto de conocer si la serie de tiempo presenta una tendencia a lo largo de los años, se recurrirá a una serie de tests no-parametricos. 
+
+[Test for trends in time series](https://cran.r-project.org/web/packages/funtimes/vignettes/trendtests.html#linear-trend)
+
+1. Student test
+
++ H0: no existe tendencia (p-value > 0.05)
++ H1: tendencia lineal (p-value < 0.05)
+```{r}
+# test de Student para tendencia lineal
+# >> PARÁMETROS: B = 1000, ic = "BIC", test = "t"
+library(funtimes)
+
+# Student's t-test
+notrend_test(cdmx_tbm_ts_oqr,
+             B = 1000,
+             ic = "BIC",
+             test = "t")
+```
+
+2. Mann-Kendall
+
++ HO: No hay tendencia monótona (p-value > 0.05)
++ H1: Hay tendenica monótona (p-value < 0.05)
+```{r}
+# test de Mann-Kendall para tendencia monótona
+# >> PARÁMETROS: B = 1000, ic = "BIC", test = "MK"
+# Mann–Kendall test
+notrend_test(cdmx_tbm_ts_oqr,
+             B = 1000,
+             ic = "BIC",
+             test = "MK")
+```
+2. WAVK
+
++ HO: Existe tendencia monótona (p-value > 0.05)
++ H1: No existe tendencia monótona (p-value < 0.05)
+```{r}
+# test WAVK para tendencia monótona
+# >> PARÁMETROS: B = 1000, ic = "BIC", test = "WAVK"
+# WAVK test
+notrend_test(cdmx_tbm_ts_oqr,
+             B = 1000,
+             ic = "BIC",
+             test = "WAVK")
+```
+
+> Conclusiones:
++ la serie de tiempo no presenta una tendencia lineal (test de Student)
++ la serie de tiempo presentaría una tendencia monotonica (Mann-Kendall, WAVK)
+
+
+
+**6. Estacionalidad**
+```{r}
+# carga librerías de estacionalidad
+library(TSstudio)
+library(fpp2)
+library (seastests)
+```
+
+1. Test de Ollech y Webel: 
+
+Este test combina los resultados del QS-test y el kw-test, ambos calculados por el residual no-estacional del modelo ARIMA. 
+
+El resultado esta en función de p-value en QS-test por debajo de 0.01 o el p-value en kw-test por debajo 0.002, por lo que el WO-test indicará si la serie de tiempo es estacional.
+
+```{r}
+# test combinado Ollech-Webel (no se ejecuta)
+# test Ollech-Welch
+if(FALSE){
+summary(combined_test(cdmx_tbm_ts_oqr, 
+                      freq = NA))
+}
+```
+
+2. Test seasonal
+
+La evaluación de la temporalidad de una serie puede ser mediante la combinación del QS test, Friedman test,Kruskall-Wallis test, F-test, Welch test, dando como resultado una evaluación Boleana. 
+```{r}
+# test combinado de estacionalidad (no se ejecuta)
+# >> PARÁMETRO: freq = 12
+# función estacional
+if(FALSE){
+isSeasonal(cdmx_tbm_ts_oqr, 
+           test = "combined", 
+           freq = 12)
+}
+```
+
+```{r}
+# número de diferencias estacionales requeridas (comentado)
+#nsdiffs(cdmx_tbm_ts_oqr)
+```
+
+3. Peridograma
+
+Una opción de análisis espectral para el análisis de series de tiempo puede ser el periodograma acumulativo. Donde, el eje de las abscisas representa la frecuencia de ciclos de ocurrencia, y donde los intervalos de confianza delimitan tanto la freuencia como los periodos de ocurrencia (eje de las ordenadas)
+```{r}
+# periodograma acumulativo y correlograma ACF
+# >> PARÁMETRO: taper = 0.1
+require(graphics)
+
+# cpgram
+cpgram(cdmx_tbm_ts_oqr,
+       taper = 0.1,
+       main = "Cumulative periodogram")
+
+# auto correlacion serial
+acf(cdmx_tbm_ts_oqr)
+```
+
+4. Canova-Hansen test
+
+Para conocer patrones temporales de la serie se recurre al test de Canova-Hansen donde
+
++ H0: existen patrones temporales estables (p-value < 0.05)
++ H1: no existen patrones temporales estables (p-value > 0.05)
+```{r}
+# test Canova-Hansen (no se ejecuta)
+if(FALSE){
+library(uroot)
+
+# funcion Canova-Hansen
+ch<-ch.test(cdmx_tbm_ts_oqr, type = "dummy" )
+
+summary(ch$fitted.model)
+}
+```
+
+> Conclusión: no existe evidencia para considerar que la serie de tiempo presente estacionalidades.
+
+
+**6. Crecimientos interanuales**
+
+Comportamiento mensuales en terminos absolutos de casos registrados sobre LLA
+
+Las tasas de crecimiento resultantes pueden ayudar a descubrir tendencias que podrían no ser evidentes en los datos originales. Usar una tasa de crecimiento logarítmicamente diferenciada es especialmente útil para capturar el cambio porcentual, lo que facilita la interpretación de los datos 
+
+[healthyR.ts](https://www.spsanderson.com/steveondata/index.html#category=healthyrts)
+
+```{r}
+# subseries estacionales y crecimientos logarítmicos (no se ejecuta)
+if(FALSE){
+# subseries estacionales
+ggmonthplot(cdmx_ts_oqr,
+            main = "Crecimientos temporales por defunciones de LLA en CDMX",
+            ylab = "TBM") +
+            theme_classic()
+
+library(healthyR.ts)
+
+# % crecimientos mensuales
+ts_growth_rate_vec(cdmx_ts,.log_diff = TRUE)|> head(12)
+
+# gráfico de crecimientos mensuales
+plot(ts(ts_growth_rate_vec(cdmx_ts, .log_diff = TRUE)))
+}
+```
+
+```{r}
+# boxplot de la serie ORQ por ciclo
+# boxplot con ciclos de serie
+boxplot(cdmx_tbm_ts_oqr ~ cycle(cdmx_tbm_ts_oqr))
+```
+
+> Conclusiones: el crecimiento de la TBM a lo largo de los años muestra cierta tedencia bajista, por lo que se presenta una tdencia acumulada hacia la baja de forma acelarada
+
+**7. Estacionariedad**
+
+1. Phillip-Perron
+
++ H0: Existe raíz unitaria, la serie no es estacionaria (p-value > 0.05)
++ H1: No existe raíz unitaria, la serie es estacionaria (p-value < 0.05)
+```{r}
+# test de raíz unitaria Phillips-Perron
+pp.test(cdmx_tbm_ts_oqr)
+```
+
+2. Augmented Dickey-Fuller: 
+
++ H0: Existe raíz unitaria, la serie no es estacionaria (p-value > 0.05)
++ H1: No existe raíz unitaria, la serie es estacionaria (p-value < 0.05)
+```{r}
+# test de raíz unitaria ADF
+library(tseries)
+
+adf.test(cdmx_tbm_ts_oqr)
+```
+
+3. Kwiatkowski-Phillips-Schmidt-Shin (KPSS)
+
+El test Kwiatkowski-Phillips-Schmidt-Shin (KPSS) determina si una serie de tiempo es estacionaria alrededor de una tendencia determinista frente a la raíz unitaria.
+
++ H0: la serie es estacionaria en tendencia, no tiene una raíz unitaria (tendencia estocástica) (p-alfa > 0.05)
++ H1: la serie no es estacionaria y presenta una raíz unitaria (tendencia no estocástica) (p-alfa < 0.05)
+
+```{r}
+# test KPSS de estacionariedad en tendencia
+# >> PARÁMETRO: null = "Trend"
+library(tseries)
+kpss.test(cdmx_tbm_ts_oqr, null="Trend" )
+```
+
+> Conclusiones: la serie de tiempo es estacionaria conforme a los Test de prueba, por lo que los posibles resultados pueden ser del siguiente orden:
+>
+> + ambos tests concluyen que la serie de tiempo es no estacionaria,
+> + ambos tests contluyen que la serie de tiempo es estacionaria
++ si KPSS indica estacionariedad y ADF indica no estacionariedad, entonces se debe eliminar la tendencia porque la serie es estacionaria en tendencia
+> + si KPSS indica no estacionariedad y ADF indica estacionariedad, entonces se debe diferenciar la serie porque esta presenta estacionarieda en diferencia.
+
+https://www.statsmodels.org/dev/examples/notebooks/generated/stationarity_detrending_adf_kpss.html
+
+---
+
+*Correccion de estacionariedad (en caso de existir)*
+
+En caso de que la serie de tiempo no fuera estacionaria, se puede realizar un procesamiento rápido de auto-estacionarizacion con la paqueteria auto_stationarize()
+
+```{r}
+# auto-estacionarización de la serie ORQ
+library(healthyR.ts)
+
+head(auto_stationarize(cdmx_tbm_ts_oqr))
+```
+
+Diferencias requeridas para estacionarizar la serie
+
+Numero de diferencias requeridos para convertir la serie en estacionaria, tanto a nivel como a tendencia (en caso de se requerido)
+```{r}
+# número de diferencias requeridas para estacionarizar
+# >> PARÁMETROS: alpha = 0.05, tests kpss/adf/pp, max.d = 2
+ndiffs(cdmx_tbm_ts_oqr,
+       alpha = 0.05,
+  test = c("kpss", "adf", "pp"),
+  type = c("level", "trend"),
+  max.d = 2)
+```
+
+
+Si el test ADF y Phillip-Perron sugieren una estacionariedad, en tanto que el test KPSS sugiere una no-estacionariedad, entonces para reconciliar las hipotesis debemos de hacer una serie de ajuste en la serie de tiempo sobre una primera diferencia.
+```{r}
+# diferenciación de la serie ORQ
+# >> PARÁMETROS: differences = 2, lag = 1
+# función de 1st diferencia
+cdmx_tbm_ts_oqr_diff<-diff(cdmx_tbm_ts_oqr,
+                       differences = 2,
+                       lag = 1)
+```
+
+Tests de validacion
+```{r}
+# tests ADF, PP y KPSS sobre la serie diferenciada
+# Dickie-Fuller
+adf.test(cdmx_tbm_ts_oqr_diff)
+
+# Phillip-Perron
+pp.test(cdmx_tbm_ts_oqr_diff)
+
+# KPSS
+library(urca)
+summary(ur.kpss(cdmx_tbm_ts_oqr_diff))
+```
+
+---
+
+**8. Autocorrelación**
+
+1. ACF & PACF
+
+ACF: patrón estacional sobre la serie (MA)
+PACF: patrón autorregresivo de la serie (AR)
+
+[Interpreting ACF and PACF Plots for Time Series Forecasting](https://towardsdatascience.com/interpreting-acf-and-pacf-plots-for-time-series-forecasting-af0d6db4061c/)
+
+```{r}
+# correlograma completo: ACF, PACF y serie con suavizamiento
+library(forecast)
+
+# correlograma
+ggtsdisplay(cdmx_tbm_ts_oqr,
+            main = "ACF & PACF para la serie de tiempo CDMX_TS",
+            smooth = TRUE, 
+            theme = theme_minimal())
+```
+```{r}
+# coeficientes numéricos de autocorrelación (sin gráfico)
+# coeficientes de autocorrelacion
+acf(cdmx_tbm_ts_oqr,
+    pl=F)
+```
+```{r}
+# selección automática del modelo ARIMA óptimo
+auto.arima(cdmx_tbm_ts_oqr)
+```
+
+> Conclusiones: 
+
+> + la serie presenta una patron autorregresivo de orden 1 (AR) y un patron esatcional de 2 (MA)
+> + la serie no muestra una autocorrelación serial significativa, dado que presenta un ACF, PACF y frecuencia de 0
+
+
+**9. Análisis de frecuencias (ciclos)**
+
+Frecuencia dominante en la serie de tiempo:
+
++ datos estacionales: regresa los periodos estacionales
++ datos ciclicos: regresa el promedio del largo del ciclo
+```{r}
+# detección de la frecuencia dominante de la serie
+findfrequency(cdmx_tbm_ts_oqr)
+```
+
+Frecuencia no parametrica
+```{r}
+# periodograma suavizado y periodograma estándar
+# >> PARÁMETROS: spans = c(3,5,3), taper = 0.1
+library(seewave)
+
+# 1st option
+spec_np<- spectrum(cdmx_tbm_ts_oqr,
+                spans=c(3,5,3),
+                taper = 0.1,
+                pad = 0, 
+                fast = TRUE, 
+                demean = FALSE, 
+                detrend = TRUE,
+                main = "Smoothed periodogram")
+
+# 2nd option
+spec.pgram(cdmx_tbm_ts_oqr)
+```
+
+
+[Interpretación del peridograma](https://learning.oreilly.com/library/view/the-r-book/9780470510247/ch022-sec008.html)
+
+1. Axes:
+
+Horizontal Axis (Frequency):
+This axis represents the frequencies present in the time series data. It typically ranges from 0 to 0.5 cycles per unit of time (often normalized, where 0.5 is the Nyquist frequency, representing the highest frequency that can be resolved given the sampling rate). Lower frequencies correspond to longer cycles or trends, while higher frequencies correspond to shorter, more rapid cycles.
+
+Vertical Axis (Power/Spectral Density):
+This axis represents the power or intensity of each frequency component. Higher values on this axis indicate a stronger presence of that particular frequency in the original time series. This is often displayed on a logarithmic scale (e.g., in decibels) to better visualize variations across a wide range of power values.
+
+Frecuencia parametrica basada en modelos AR
+[AR(0)][https://sjmiller8182.github.io/LearningTS/build/autoregressive_models.html]
+```{r}
+# espectro paramétrico basado en modelo AR
+spec_pm<-spec.ar(cdmx_tbm_ts_oqr)
+```
+
+```{r}
+# comparación visual: espectro paramétrico vs no paramétrico
+plot(spec_pm$freq, spec_pm$spec, 
+     type = "l", log = "y", 
+     ylab = "spectrum", xlab = "frequency", 
+     bty = "l")
+
+lines(spec_np$freq, spec_np$spec, lty = 2)
+
+legend("topright", 
+       c("parametric", "nonparametric"), 
+       lty = 1:2, bty = "n")
+```
+
+**10. Ruido blanco**
+
+Se espera que cada termino de autocorrelación sea cercano a cero. Para un white noise,  se espera que el 95% de los spikes en el ACF se encuenren dentro del limite de confianza del ACF de ± 1.96; pero si uno o más spikes se encuentran fuera de los limites, entonces es probable que la serie no sea ruido blanco. Para ello, los supuestos son los siguientes:
+
++ media cero
++ desviación estandar es constante en el tiempo
++ correlación entre lags es igual a cero
+
+1. Test de Box-Pierce o Ljung-Box:
+
++ H0: las observaciones son distribuidos independientemente (p-value > 0.5)
++ H1: los observaciones no son distribuidos independientemente y exhiben una autocorrelacion serial significativa (p-value < 0.05)
+
+```{r}
+# tests de ruido blanco: Ljung-Box y Box-Pierce
+library(zoo)
+
+# Test portmanteau
+Box.test(cdmx_tbm_ts_oqr,         
+         type = "Ljung-Box")
+
+Box.test(cdmx_tbm_ts_oqr,         
+         type = "Box-Pierce")
+```
+
+2. Bartlett
+
++ HO: The variances of the groups (or the time series segments) are equal (homoscedasticity) where p-value > 0.05
++ H1: At least one group's variance is significantly different from the others (heteroscedasticity) where p-value < 0.05
+```{r}
+# test Bartlett de homocedasticidad
+library(hwwntest)
+bartlettB.test(cdmx_tbm_ts_oqr, plot.it = F)
+```
+Retorno Verdadero si el objeto testeado contiene valores numericos con no variabilidad.
+```{r}
+# verificación de variabilidad constante
+is.constant(cdmx_tbm_ts_oqr)
+```
+
+> Conclusiones: la serie de tiempo es ruido blanco, y se confirma complementariamente con los correlogramas que confirman que la serie no presenta autocorrelacion. 
+
+
+**11. Cambio estructural**
+
+Se ponen a prueba varios métodos analíticos de cambio estructural con el objetivo de evaluar su perfomance.
+
+[comparasion of changue point detection methods](https://www.marinedatascience.co/blog/2019/09/28/comparison-of-change-point-detection-methods/#:~:text=This%20post%20compares%20a%20few,be%20used%20for%20this%20case?)
+
+De acuerdo con la información pública existente, se conoce que el FPCG entro en operaciones en 2004, pero de acuerdo con la programación presupuestaria de la SHCP para el fideicomico del FPCG ocurrió en 2005. Por lo tanto, un potencial cambio estructural de la TBM se econtraría en ese intervalo de tiempo. 
+
+Nota:
+"If the purpose is to look for turning points in a series, and interpret any changes in direction, then it is better to use the trend-cycle component rather than the seasonally adjusted data" (Hyndman, R.J., & Athanasopoulos, G., 2018)
+ 
+- strucchange: changes in (time series) regression model
+- Fstats(): test from the F test framework, which assume that there is one (un-known) breakpoint
+
+
+Test de hipotesis nula donde la TBM permanece constante sobre los años
+
+[How to detect and quantify a structural break in time-series](https://stats.stackexchange.com/questions/395078/how-to-detect-and-quantify-a-structural-break-in-time-series-r)
+
+```{r}
+# test de estadísticos F (Fstats) para cambio estructural
+library(strucchange)
+
+# funcion
+fs.cdmx<- Fstats(cdmx_tbm_ts_oqr~ 1)
+sctest(fs.cdmx)
+
+# punto de quiebre
+breakpoints(fs.cdmx)
+
+# gráfico
+plot(fs.cdmx,
+     pval = TRUE, 
+     alpha = 0.01)
+
+lines(breakpoints(fs.cdmx))
+```
+
+---
+
+EDR_registro original. Se realiza para corroborar los puntos de quiebre
+```{r}
+# Fstats sobre conteos originales de la EDR como corroboración
+# >> PARÁMETRO: frequency = 12
+edr_ts <- ts(capital$Casos,
+              start = c(1998,1),
+              frequency=12)
+
+fs.edr<- Fstats(edr_ts~ 1)
+sctest(fs.edr)
+
+# punto de quiebre
+breakpoints(fs.edr)
+
+# gráfico
+plot(fs.edr,
+     pval = TRUE, 
+     alpha = 0.01)
+
+lines(breakpoints(fs.edr))
+```
+
+---
+
+gefp(): computes an empirical M-fluctuation process from the scores of a fitted model.
+```{r}
+# proceso de fluctuación empírica M (gefp)
+# funcion
+gefp<- gefp(cdmx_tbm_ts_oqr~ 1, 
+            fit = glm, 
+            scores = estfun)
+
+sctest(gefp)
+
+# gráfico
+plot(gefp,aggregate = FALSE)
+```
+
+breakpoints(): give a number of breaks the function computes the optimal breakpoints.
+
+El criterio de información bayesina (BIC) sugiere elegir los momentos como puntos de cambio estructural, acompañado del residual de la suma de los cuadrados (RSS) que cuantifica la variabilidad de los datos que no es explicada dentro del modelo de regresión
+
+```{r}
+# detección de breakpoints óptimos (Bai-Perron)
+# >> PARÁMETRO: h = 0.15
+# función de breakpoint
+bp.cdmx<-breakpoints(cdmx_tbm_ts_oqr~1, 
+                      h = 0.15)
+
+# summary
+summary(bp.cdmx)
+
+# criterios BIC & RSS
+plot(bp.cdmx)
+```
+
+Coeficientes de los momentos del cambio estructural
+```{r}
+# coeficientes estimados por segmento del cambio estructural
+# coeficientes por cambio estructural
+coef(bp.cdmx)
+```
+
+Representación gráfica del breakpoint
+```{r}
+# intervalo de confianza del breakpoint y gráfico
+# >> PARÁMETROS: breaks = 1 (ajustar según BIC), level = 0.95
+# intervalo de confianza conforme al BIC
+interconf<- confint(bp.cdmx, 
+                    breaks = 1, # cambia conforme al BIC
+                    het.err = FALSE,
+                    level = 0.95,
+                    method= "delta")
+interconf
+
+# grafico
+plot(cdmx_tbm_ts_oqr)
+lines(bp.cdmx)
+lines(interconf)
+```
+
+---
+
+```{r}
+# breakpoints sobre la serie original de la EDR
+# >> PARÁMETROS: h = 0.15, breaks = 2 (ajustar según BIC)
+# función de breakpoint
+bp.edr<-breakpoints(edr_ts~1, 
+                      h = 0.15)
+
+# summary
+summary(bp.edr)
+
+# criterios BIC & RSS
+plot(bp.edr)
+
+# intervalo de confianza conforme al BIC
+interconf<- confint(bp.edr, 
+                    breaks = 2, # cambia conforme al BIC
+                    het.err = FALSE,
+                    level = 0.95,
+                    method= "delta")
+interconf
+
+# grafico
+plot(edr_ts)
+lines(bp.edr)
+lines(interconf)
+```
+
+---
+
+Generalized fluctuation test (GFT)
+
+efp():empirical fluctuation process
+```{r}
+# tests de fluctuación empírica: OLS-CUSUM, Rec-CUSUM, OLS-MOSUM
+# >> PARÁMETRO: alpha = 0.05
+# 0. Test recursive CUSUM process
+efp_result <- efp(cdmx_tbm_ts_oqr~1, 
+                  type = "OLS-CUSUM", # "Score-CUSUM"
+                  dynamic = TRUE)
+
+# Plot the process
+plot(efp_result, 
+     alpha = 0.05, 
+     boundary = TRUE, 
+     functional = NULL)
+
+# 1. Test de CUSUM
+cusum_test <- efp(cdmx_tbm_ts_oqr ~ 1, type = "Rec-CUSUM")
+plot(cusum_test)
+sctest(cusum_test)
+
+# 2. Test de MOSUM
+mosum_test <- efp(cdmx_tbm_ts_oqr ~ 1, type = "OLS-MOSUM")
+plot(mosum_test)
+sctest(mosum_test)
+
+```
+
+sctest(): generic function for performing structural change tests
+```{r}
+# test de significancia del proceso CUSUM
+# Perform a significance test
+sctest(efp_result)
+```
+
+> Conclusiones: no se presenta un cambio estructural en la serie con fecha de 2024
+
+
+**2. Changue-point**
+
+Se busca identificar los periodos específicos de tiempo que se relaciona ante un cambio en la probabilidad de distribución de un proceso estocástico. Para ello se realiza un ejercicio sobre el cambio en la media y en la varianza a lo largo de la serie.
+[Change point methods](https://lindeloev.github.io/mcp/articles/packages.html)
+
+Convertir la serie de tiempo en formato anual
+```{r}
+if(FALSE){
+# serie de tiempo de forma anual
+chp_tbm<-ts_to_tbl(cdmx_ts)
+
+chp_tbm$año<- year(chp_tbm$date_col)
+
+chp_tbm <- chp_tbm %>% 
+            group_by(año) %>%
+            summarize(tbm=sum(value))
+
+chp_tbm$fecha<-as.Date(with(chp_tbm,paste(año,1,1,sep="-")),"%Y-%m-%d")
+
+chp_tbm<-chp_tbm[,c(2,3)]
+
+chp_tbm<-ts(chp_tbm$tbm,
+              start = c(1998,1),
+              frequency=1)
+}
+```
+
+1. changepoint: changes in mean and variance of time series.
+
+```{r}
+# changepoint en media (no se ejecuta)
+if(FALSE){
+library(changepoint)
+
+mean<-cpt.mean(cdmx_ts,
+               method = "AMOC")
+print(mean)
+
+plot(mean, diagnostic = TRUE)
+}
+```
+
+```{r}
+# changepoint en media y varianza (no se ejecuta)
+if(FALSE){
+# función por media y por varianza
+mean_var <- cpt.meanvar(cdmx_ts, 
+                       penalty = "AIC",
+                       test.stat="Normal",
+                       method = "AMOC",
+                       class=TRUE)
+mean_var
+
+# gráfico
+plot(mean_var, 
+     type = "l", 
+     cpt.col = "red", 
+     xlab = "Periodo", 
+     cpt.width = 2,
+     diagnostic = TRUE)
+
+}
+```
+
+>Conclusión: 
+
+2. Segment
+
+[tidychangepoint](https://cran.r-project.org/web/packages/tidychangepoint/vignettes/tidychangepoint.html)
+```{r}
+# segmentación por PELT (no se ejecuta)
+if(FALSE){
+library(tidychangepoint)
+
+tidy_cpt <- segment(cdmx_ts, method = "pelt")
+
+changepoints(tidy_cpt)
+
+augment(tidy_cpt)
+
+tidy(tidy_cpt)
+
+plot(tidy_cpt)
+
+}
+```
+
+Data frame con los valores originales, asignadole los puntos de cambio a cada observación de la serie
+```{r}
+# asignación de breakpoints a observaciones (no se ejecuta)
+if(FALSE){
+library(tidyr)
+
+ts_to_tbl(cdmx_ts) %>% 
+  mutate(observation = 1:n()) %>%
+  mutate(Breakpoint = case_when(
+    observation == 2 ~ "1bp",
+    observation == 7 ~ "2bp",
+    observation == 13 ~ "3bp",
+    observation == 16 ~ "4bp",
+    observation == 18 ~ "5bp",
+    observation == 54 ~ "6bp",
+    observation == 56 ~ "7bp",
+    observation == 59 ~ "10bp",
+    observation == 127 ~ "11bp",
+    observation == 132 ~ "12bp",
+    observation == 301 ~ "13bp",
+    observation == 305 ~ "14bp",
+    observation == 310 ~ "15bp")) %>%
+  fill(Breakpoint, .direction="down")
+}
+```
+
+3. Time-to-event analysis
+
+El análisis solo funciona con series de tiempo estacionales, para el caso objeto de estudio no reúne tal requisito.
+```{r}
+# análisis tiempo-evento (no se ejecuta)
+if(FALSE){
+library(datasets)
+
+# time series to dataframe
+df <- ts_to_tbl(cdmx_ts) %>% 
+          select(-index)  # %>% 
+          filter (date_col <= '2004-05-01')
+
+# event-analysis
+event_tbl <- ts_time_event_analysis_tbl(
+  .data = df,
+  .horizon = 6,
+  .percent_change = 0.05,
+  .date_col = date_col,
+  .value_col = value,
+  .direction = "both",
+  .filter_non_event_groups = T
+)
+
+glimpse(event_tbl)
+
+}
+```
+
+```{r}
+# gráfico de análisis de eventos (no se ejecuta)
+if(FALSE){
+ts_event_analysis_plot(
+ .data = event_tbl,
+  .plot_type = "individual",
+  .interactive = TRUE
+)
+}
+```
+
+# BLOQUE 3: FCST
+
+Antes de la selección del método, conviene precisar el propósito estadístico del ejercicio. 
+En el marco del ITS, el pronóstico 2005–2024 sobre datos 1998–2004 no es un ejercicio predictivo convencional: es la construcción explícita de la tendencia contrafactual, es decir, la trayectoria esperada de la TBM en ausencia del FPCG.
+
+Esta distinción importa por dos razones fundamentales:
+- no se busca minimizar el RMSE sobre datos futuros observados, sino capturar plausiblemente la tendencia pre-intervención;
+- los intervalos de confianza del pronóstico servirán como insumo para evaluar si la TBM observada post-2004 se desvía de manera estadísticamente significativa de esa tendencia proyectada
+
+```{r}
+# recorte de la serie ORQ a la ventana pre-intervención (1998–2004)
+# >> PARÁMETROS: start = 1998, end = 2004 (n = 7 observaciones)
+# seleccionar solo el periodo de tiempo
+cdmx_tbm_ts_oqr_pre<-window(cdmx_tbm_ts_oqr, 
+                            start = 1998, 
+                            end = 2004,
+                            )
+cat("Periodo:", start(cdmx_tbm_ts_oqr_pre), 
+    "a",end(cdmx_tbm_ts_oqr_pre), 
+    "| Obs:", length(cdmx_tbm_ts_oqr_pre))
+
+```
+
+
+## Random Walk with Drift
+
+Con tan pocas observaciones de entrenamiento, los modelos simples tienden a superar a los complejos en horizontes largos. Su ventaja es que requiere estimar un solo parámetro, lo cual es apropiado para n = 7.
+
+Referencias: 
+Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2020). The M4 Competition: 100,000 time series and 61 forecasting methods. International Journal of Forecasting, 36(1), 54–74
+
+Hyndman, R. J., & Athanasopoulos, G. (2021). Forecasting: Principles and practice (3rd ed.). OTexts. https://otexts.com/fpp3/
+
+```{r}
+# pronóstico de caminata aleatoria con deriva
+# >> PARÁMETROS: drift = TRUE, h = 20, level = c(80, 95)
+library(forecast)
+rw_drift <- rwf(cdmx_tbm_ts_oqr_pre, 
+                drift = TRUE, 
+                h = 20, 
+                level = c(80, 95))
+rw_drift 
+```
+```{r}
+# gráfico del pronóstico RW con deriva
+plot(rw_drift)
+```
+
+
+## Suavizamiento exponencial de Holt (ETS(A,A,N))
+
+Dado que la serie presenta una tendencia determinista débil y ausencia de estacionalidad, el método de Holt (doble suavizamiento exponencial) es la elección natural. Este método estima el nivel y la pendiente de forma adaptativa mediante dos parámetros (α, β) que se optimizan por máxima verosimilitud. Con 7 observaciones la estimación es frágil, por lo que se recomienda restringir β ∈ [0.01, 0.15] para evitar sobreajuste de la pendiente.
+
+La variante amortiguada (damped trend) de Gardner & McKenzie (1985) es especialmente "recomendable para horizontes largos" porque evita que la tendencia se extrapole de forma indefinida, lo cual es empíricamente más realista para tasas de mortalidad.
+
+Referencia:
+Gardner, E. S., & McKenzie, E. (1985). Forecasting trends in time series. Management Science, 31(10), 1237–1246.
+Hyndman, R. J., & Khandakar, Y. (2008). Automatic time series forecasting: The forecast package for R. Journal of Statistical Software, 27(3), 1–22.
+
+```{r}
+# pronóstico de Holt con tendencia amortiguada
+# >> PARÁMETROS: damped = TRUE, phi = 0.90, h = 20, level = c(80, 95)
+# Versión amortiguada (recomendada como robustez)
+holt_damped <- holt(cdmx_tbm_ts_oqr_pre, 
+                    h = 20, 
+                    damped = TRUE, 
+                    phi = 0.90, 
+                    level = c(80, 95))
+holt_damped
+```
+```{r}
+# gráfico del pronóstico Holt amortiguado
+plot(holt_damped)
+```
+
+
+## Serie temporal estructural bayesiana (BSTS)
+
+Para un horizonte de 20 pasos con entrenamiento reducido, la cuantificación adecuada de la incertidumbre es el mayor desafío. El modelo BSTS (Bayesian Structural Time Series) de Scott & Varian (2014) estima distribuciones posteriores sobre los componentes de nivel, tendencia e irregularidades mediante MCMC, produciendo intervalos predictivos que incorporan correctamente la incertidumbre sobre los parámetros —algo que los métodos frecuentistas subestiman en muestras pequeñas (Scott & Varian, 2014).
+
+Este enfoque permite superponer la distribución predictiva del contrafactual con los valores observados post-intervención, y evaluar con qué probabilidad posterior los valores observados quedarían fuera del intervalo predictivo en ausencia de la intervención.
+
+
+Referencia:
+Scott, S. L., & Varian, H. R. (2014). Predicting the present with Bayesian structural time series. International Journal of Mathematical Modelling and Numerical Optimisation, 5(1–2), 4–23.
+Brodersen, K. H., Gallusser, F., Koehler, J., Remy, N., & Scott, S. L. (2015). Inferring causal impact using Bayesian structural time-series models. Annals of Applied Statistics, 9(1), 247–274.
+
+```{r}
+# modelo BSTS con tendencia lineal local
+# >> PARÁMETROS: niter = 1000, seed = 42, horizon = 20,
+#    quantiles = c(0.025, 0.10, 0.90, 0.975)
+library(bsts)
+ss <- AddLocalLinearTrend(list(), cdmx_tbm_ts_oqr_pre)
+
+bsts_model <- bsts(cdmx_tbm_ts_oqr_pre, 
+                   state.specification = ss, 
+                   niter = 1000, 
+                   seed = 42)
+
+pred_bsts <- predict(bsts_model, 
+                     horizon = 20, 
+                     quantiles = c(0.025, 0.10, 0.90, 0.975))
+#pred_bsts
+```
+```{r}
+# gráfico del pronóstico BSTS
+plot(pred_bsts)
+```
+
+
+## Método Theta
+
+El método Theta (Assimakopoulos & Nikolopoulos, 2000) fue el ganador de la competencia M3 de pronóstico y ha mostrado robustez sistemática en series cortas. Descompone la serie en dos líneas theta ajustando la curvatura, y promedia sus proyecciones. Su equivalencia con ETS(A,A,N) con parámetro de amortiguamiento ha sido demostrada formalmente (Hyndman & Billah, 2003).
+
+Referencia:
+Assimakopoulos, V., & Nikolopoulos, K. (2000). The theta model: A decomposition approach to forecasting. International Journal of Forecasting, 16(4), 521–530.
+Hyndman, R. J., & Billah, B. (2003). Unmasking the theta method. International Journal of Forecasting, 19(2), 287–290.
+
+```{r}
+# pronóstico del método Theta
+# >> PARÁMETROS: h = 20, level = c(80, 95)
+theta_fc <- thetaf(cdmx_tbm_ts_oqr_pre, 
+                   h = 20, 
+                   level = c(80, 95))
+theta_fc
+```
+
+```{r}
+# gráfico del pronóstico Theta
+plot(theta_fc)
+```
+
+## Forecast ensemble
+
+Existe literatura que indica que promedio simple de varios modelos reduce el sesgo de especificación y supera consistentemente a los métodos individuales (Timmermann, 2006; Makridakis et al., 2020)
+
+Referencia:
+Timmermann, A. (2006). Forecast combinations. En G. Elliott, C. W. J. Granger, & A. Timmermann (Eds.), Handbook of economic forecasting (Vol. 1, pp. 135–196). Elsevier.
+Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2020). The M4 Competition: 100,000 time series and 61 forecasting methods. International Journal of Forecasting, 36(1), 54–74.
+
+```{r}
+# Promedio de múltiples modelos
+fc_ensemble <- (holt_damped$mean + 
+                  theta_fc$mean + 
+                  rw_drift$mean +
+                  pred_bsts$mean) / 4
+
+fc_ensemble
+
+# tendencia central
+tc_ensemble<- fc_ensemble
+
+# Estadísticas
+cat("Media de diferencia:", mean(tc_ensemble, 
+                                 na.rm = TRUE), "\n")
+cat("Desviación estándar:", sd(tc_ensemble, 
+                               na.rm = TRUE), "\n")
+```
+
+Gráfico de comparativa entre métodos
+```{r}
+# gráfico comparativo de las 5 trayectorias contrafactuales
+# ── 0. PARÁMETROS GLOBALES
+
+ANIO_INICIO  <- 2005
+ANIO_FIN     <- 2024
+HORIZONTE    <- ANIO_FIN - ANIO_INICIO + 1   # 20 pasos
+
+# ── 2. DATA FRAME EN FORMATO LARGO
+
+ETIQUETAS_MODELOS <- c(
+  RW_Drift         = "RW con deriva",
+  Holt_Amortiguado = "Holt amortiguado",
+  Theta            = "Theta",
+  BSTS             = "BSTS",
+  Ensemble         = "Ensemble"
+)
+
+df_pronostico <- data.frame(
+  year             = ANIO_INICIO:ANIO_FIN,
+  RW_Drift         = as.numeric(rw_drift$mean),
+  Holt_Amortiguado = as.numeric(holt_damped$mean),
+  Theta            = as.numeric(theta_fc$mean),
+  BSTS             = as.numeric(pred_bsts$mean),
+  Ensemble         = as.numeric(fc_ensemble)
+) |>
+  pivot_longer(
+    cols      = -year,
+    names_to  = "Modelo",
+    values_to = "ORQ"
+  ) |>
+  mutate(
+    Modelo = factor(Modelo,
+                    levels = names(ETIQUETAS_MODELOS),
+                    labels = ETIQUETAS_MODELOS)
+  )
+
+
+# ── 3. ESTÉTICA 
+
+COLORES <- c(
+  "RW con deriva"    = "#378ADD",
+  "Holt amortiguado" = "#D85A30",
+  "Theta"            = "#1D9E75",
+  "BSTS"             = "#EF9F27",
+  "Ensemble"         = "#5F5E5A"
+)
+
+TIPOS_LINEA <- c(
+  "RW con deriva"    = "solid",
+  "Holt amortiguado" = "solid",
+  "Theta"            = "solid",
+  "BSTS"             = "solid",
+  "Ensemble"         = "dashed"
+)
+
+GROSORES <- c(
+  "RW con deriva"    = 0.8,
+  "Holt amortiguado" = 0.8,
+  "Theta"            = 0.8,
+  "BSTS"             = 0.8,
+  "Ensemble"         = 1.1
+)
+
+
+# ── 4. GRÁFICO 
+
+fcst_emsable<-ggplot(df_pronostico,
+       aes(x = year, y = ORQ,
+           color     = Modelo,
+           linetype  = Modelo,
+           linewidth = Modelo)) +
+
+# Línea de referencia en cero
+  geom_hline(yintercept = 0,
+             color = "gray70", linewidth = 0.4, linetype = "dotted") +
+
+  # Series de pronóstico
+  geom_line() +
+  geom_point(size = 1.5) +
+
+  # Escalas
+  scale_color_manual(values = COLORES) +
+  scale_linetype_manual(values = TIPOS_LINEA) +
+  scale_linewidth_manual(values = GROSORES) +
+  scale_x_continuous(breaks = seq(ANIO_INICIO, ANIO_FIN, by = 2)) +
+
+  # Etiquetas
+  labs(
+    title    = "Pronóstico contrafactual de la TBM por LLA",
+    subtitle = "CDMX, 2005–2024 — espacio transformado ORQ",
+    x        = "Periodo",
+    y        = "Pronóstico puntual (unidades ORQ)",
+    color    = "Modelo", 
+    linetype = "Modelo", 
+    linewidth = "Modelo",
+    caption  = paste("Fuente: Elaboración propia")
+  ) +
+
+  # Tema
+  theme_classic(base_family = "serif") +
+  theme(
+    plot.title         = element_text(size = 11, face = "plain",  hjust = 0),
+    plot.subtitle      = element_text(size = 9,  face = "italic", hjust = 0, color = "gray40"),
+    plot.caption       = element_text(size = 8,  face = "italic", hjust = 0, color = "gray50"),
+    axis.title         = element_text(size = 10),
+    axis.text          = element_text(size = 9),
+    axis.text.x        = element_text(angle = 45, hjust = 1),
+    legend.title       = element_text(size = 9),
+    legend.text        = element_text(size = 9),
+    legend.position    = "bottom",
+    legend.key.width   = unit(1.5, "cm"),
+    #panel.grid.major.y = element_line(color = "gray92", linewidth = 0.3),
+    plot.margin        = margin(10, 15, 10, 10)
+  ) +
+
+  guides(
+    color     = guide_legend(nrow = 2),
+    linetype  = guide_legend(nrow = 2),
+    linewidth = guide_legend(nrow = 2)
+  )
+
+# visualizar
+fcst_emsable
+
+# exportar graficos en directorio
+ggsave(filename = "pronostico_ensamble.png", 
+       plot = fcst_emsable,
+       width = 159, 
+       height = 100, 
+       units = "mm", 
+       dpi = "retina", 
+       path = ruta_graficos)
+```
+
+Se aplica un back-transform exclusivamente a la serie pronosticada.
+```{r}
+# back-transform del ensemble a escala original de la TBM
+# Perform BACK-TRANSFORMATION
+fc_ensemble_bck<-predict(BN_obj, 
+                         newdata = fc_ensemble, 
+                         inverse = TRUE)
+fc_ensemble_bck
+```
+
+```{r}
+# gráfico del ensemble en escala original
+plot(fc_ensemble_bck)
+```
+
+## FCS-TBM & TBM-real
+
+Se aplica un back-transform en la serie real de la TBM observada a efectos de realizar una comparativa gráficamente y de residuos entre el tramo de la serie pronosticada vs la serie original
+```{r}
+# back-transform de la serie observada completa a escala original
+# Perform BACK-TRANSFORMATION 
+cdmx_tbm_ts_oqr_bck<-predict(BN_obj, 
+                         newdata = cdmx_tbm_ts_oqr, 
+                         inverse = TRUE)
+cdmx_tbm_ts_oqr_bck
+```
+Evaluación gráfica de las series de tiempo
+```{r}
+# gráfico de superposición: TBM observada vs trayectoria contrafactual
+# Abrir dispositivo PNG para guardado
+#png(filename = file.path(ruta_graficos, #"TBM_real_contrafactual.png"), 
+#    width = 159, 
+#    height = 100, 
+#    units = "mm", 
+#    res = 300)
+
+# Tu código de gráfico
+plot(cdmx_tbm_ts_oqr_bck, 
+     type = "l",
+     col = "orange",
+     lwd = 2,
+     lty = 1,
+     xlab = "Periodo",
+     ylab = "TBM (por 100,000 habitantes)",
+     main = "",
+     cex.lab = 1.2,
+     las = 1,
+     bty = "l")
+lines(fc_ensemble_bck, 
+      col = "black", 
+      lwd = 2, 
+      lty = 3)
+title(main = "TBM observada y estimada por LLA",
+      cex.main = 1,
+      adj = 0,
+      font.main = 1)
+mtext("CDMX, 1998-2024", 
+      side = 3, line = 0.5, adj = 0, cex = 0.9, font = 3)
+legend("topright", 
+       legend = c("Valores observados", "Valores estimados"),
+       col = c("orange", "black"),
+       lty = c(1, 3),
+       lwd = c(2, 2),
+       bty = "n",
+       cex = 1)
+mtext("Fuente: Elaboración propia con datos de INEGI (2024)", 
+      side = 1, line = 4, adj = 0, cex = 0.8, font = 3)
+
+# Cerrar dispositivo para guardado
+# dev.off()
+```
+
+Se calcula la diferencia entre la serie pronostica de la TBM vs la serie observada/real en el mismo periodo de referencia (2005-2024)
+```{r}
+# cálculo de la brecha contrafactual punto a punto
+# Diferencia en cada punto
+diferencia <- cdmx_tbm_ts_oqr_bck - fc_ensemble_bck
+
+# Ver resultado
+diferencia
+
+# Estadísticas
+cat("Media de diferencia:", mean(diferencia, na.rm = TRUE), "\n")
+cat("Desviación estándar:", sd(diferencia, na.rm = TRUE), "\n")
+```
+
+Gráfico de evaluación.
+```{r}
+# gráfico de barras de residuos por año, coloreados por signo
+# Abrir dispositivo PNG para guardado
+#png(filename = file.path(ruta_graficos, 
+#                         "Residuos_fcst_real_TBM.png"), 
+#                         width = 159, 
+#                         height = 100, 
+#                         units = "mm", 
+#                         res = 300)
+
+# Configurar estilo académico
+par(mar = c(5, 5, 3, 2), family = "serif")
+
+# Calcular diferencias (residuos)
+diferencia <- cdmx_tbm_ts_oqr_bck - fc_ensemble_bck
+
+# Calcular límites del eje Y con margen adicional
+max_val <- max(abs(diferencia), na.rm = TRUE)
+y_lim = c(-max_val * 1.5, max_val * 1.5)
+
+
+# Crear barplot en blanco y negro
+redisuos_fcst_real <- barplot(as.numeric(diferencia),
+              names.arg = floor(time(diferencia)),
+              col = ifelse(diferencia > 0, "steelblue", "red"),
+              border = "black",
+              main = "",
+              xlab = "",
+              ylab = "Residuos",
+              las = 2,
+              cex.lab = 1.2,
+              cex.axis = 0.9,
+              ylim = y_lim)
+
+# Línea de referencia en cero
+abline(h = 0, 
+       col = "black", lwd = 2)
+
+# Título como texto (estilo figura académica)
+title(main = "Figura 2. Residuos del Modelo de Predicción",
+      cex.main = 1,
+      adj = 0,
+      font.main = 1)
+
+mtext("Diferencia entre valores observados y estimados", 
+      side = 3, line = 0.5, adj = 0, cex = 0.9, font = 3)
+
+# Etiqueta del eje X
+mtext("Periodo", side = 1, line = 3.5, cex = 1.2)
+
+# Agregar valores sobre las barras (opcional - quitar si muy saturado)
+text(x = redisuos_fcst_real, 
+     y = as.numeric(diferencia), 
+     labels = round(as.numeric(diferencia), 1),
+     pos = ifelse(diferencia > 0, 3, 1),  # Arriba si positivo, abajo si negativo
+     cex = 0.7,
+     srt = 90,
+     col = "black")
+
+# Nota al pie
+mtext("Nota: Valores positivos indican sobreestimación del modelo; valores negativos, subestimación.", 
+      side = 1, line = 5, adj = 0, cex = 0.75, font = 3)
+
+# Cerrar dispositivo para guardado
+# dev.off()
+```
+
+# BLOQUE 4: ITS-PIECEWISE
+
+Existen diversos metodos estadísticos "tradicionales" con paqueteria en R, que se pueden consultar en la siguiente referencia [Statistical Methods for ITS](https://doh-pmp-epi.quarto.pub/interrupted-time-series-brief-tutorial/Statistical%20Models.html).
+
+Para efectos de la investigación, se considera la paqueteria de scan() con la libreria de plm(). scan() provee su propio data-class para codificar los datos en un data frame conocido como single-case data frame (scdf). 
+Las ventajas de este scdf son las siguientes:
+- contiene uno o multiples datos single-cases bajo la etiqueda de "case"
+- esta optimizado para manejar diversos casos
+- se pueden incluir variables de control
+- se encuentra segmentado por fases de intervención
+
+Para efectos del ejercicio, se realiza el modelo lineal original y, de forma confirmatoria, el modelo por regresion bayesiana.
+
+[Piece wise linear regression](https://jazznbass.github.io/scan-Book/ch_piecewise_regression.html#designs-with-more-than-two-phases-setting-the-right-contrasts)
+
+# Supuesto 2004: TBM
+El presupuesto del Fondo se crea en 2004 y con ello el catalogo de enfermedades a tratar (incluyendo la LLA), y su implementación comienza en 2005. El Fondo desaparece formalmente en 2021.
+
+## Analisis por TBM
+
+Para ello se requiere considerar la transformación de la serie de tiempo en dataframe, y posteriormente en formato scdf. Organizaremos la variables coforme a los requerimientos del scdf
+```{r}
+# carga librería scan para regresión segmentada
+library(scan)
+```
+
+```{r}
+# conversión de la serie ORQ a dataframe
+# TIME SERIE TO DATA FRAME
+df_ts<-data.frame(values = as.matrix(cdmx_tbm_ts_oqr),
+                 ciclo = time(cdmx_tbm_ts_oqr))
+```
+
+```{r}
+# variables SCDF: caso, tiempo secuencial y fase (A/B)
+# >> PARÁMETRO DE CORTE: ciclo >= "2004"
+# VALUES 
+names(df_ts)[1] <- "values"
+
+# CASE
+df_ts$case<-"CDMX"
+
+# TIME 0t+1
+df_ts$mt <- rep( 1: nrow( df_ts )) # - 1
+
+# PHASE
+df_ts$phase <-ifelse(df_ts$ciclo >="2004", "B", "A")
+
+# STR
+str(df_ts)
+```
+```{r}
+# inspección del dataframe preparado
+# layout final
+head(df_ts, 3)
+```
+Transformación del dataframe a formato scdf.
+```{r}
+# conversión a formato SCDF del paquete scan
+# preguntar el tipo de version del layout en (?as_scdf)
+
+scdf_04<-as_scdf(df_ts,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE
+)
+```
+
+### PLM
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+plm(scdf_04,
+    AR = 0,
+    model = "W",         #c("W", "H-M", "B&L-B"),    
+    family = "gaussian",
+    trend = TRUE,
+    level = TRUE,
+    slope = TRUE,
+    contrast = "preceding",
+    contrast_level = "preceding",
+    contrast_slope = "preceding",
+    formula = NULL,
+    update = NULL,
+    na.action = na.omit,
+    r_squared = TRUE)
+```
+
+### BPLM
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+# model sin prior
+bplm(scdf_04)
+```
+
+### BPLM c/prior
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+# priors definidos previamente
+# mu = vector de estimaciones puntuales del plm()
+# V = diagonal de varianzas (SE^2), infladas por factor k
+k <- 2  # factor de inflación: cuánto "aflojás" el prior
+
+prior_informativo <- list(
+  B = list(
+    mu = c(0.960, -0.220, 0.966, 0.147),
+    V = diag(k * c(0.668^2, 0.220^2, 0.942^2, 0.223^2))
+  )
+)
+
+
+bplm(scdf_04, 
+     prior = prior_informativo)
+```
+
+----
+
+**EXTRA**
+Se utilizan los datos originales de la EDR. El ejercicio se hace de manera exploratoria, a fin de observar las diferencias entre la TBM y los datos originales
+```{r}
+# prepara dataframe SCDF a partir de conteos mensuales originales
+# >> PARÁMETRO DE CORTE: fecha >= "2005-01-01"
+capital_scdf <- rownames_to_column(capital, 
+                                   var = "fecha")
+
+# VALUES 
+names(capital_scdf)[2] <- "values"
+
+# CASE
+capital_scdf$case<-"CDMX"
+
+# TIME 0t+1
+capital_scdf$mt <- rep( 1: nrow( capital_scdf )) # - 1
+
+# PHASE
+capital_scdf$phase <-ifelse(capital_scdf$fecha >="2005-01-01", "B", "A")
+
+head(capital_scdf)
+```
+
+```{r}
+# conversión a formato SCDF mensual
+scdf_freq_mes<-as_scdf(capital_scdf,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE
+)
+```
+
+*PLM mes*
+```{r}
+# PLM frecuentista sobre conteos mensuales (modelo W)
+plm(scdf_freq_mes,
+    #AR = 1,
+    model = "W",         #c("W", "H-M", "B&L-B"),    
+    #family = "gaussian",
+    trend = TRUE,
+    level = TRUE,
+    slope = TRUE,
+    contrast = "preceding",
+    contrast_level = "preceding",
+    contrast_slope = "preceding",
+    formula = NULL,
+    update = NULL,
+    na.action = na.omit,
+    r_squared = TRUE)
+```
+
+*BPLM mes*
+```{r}
+# BPLM sin priors sobre conteos mensuales
+bplm(scdf_freq_mes)
+```
+
+*BPLM mes con priors*
+```{r}
+# priors informativos para conteos mensuales
+# >> PARÁMETROS: k = 2, mu del PLM mensual
+# priors definidos previamente
+# mu = vector de estimaciones puntuales del plm()
+# V = diagonal de varianzas (SE^2), infladas por factor k
+k <- 2  # factor de inflación: cuánto "aflojás" el prior
+
+prior_informativo <- list(
+  B = list(
+    mu = c(2.631, -0.001, 0.388, -0.002),
+    V = diag(k * c(0.284^2, 0.006^2, 0.335^2, 0.006^2))
+  )
+)
+
+
+bplm(scdf_freq_mes, 
+     prior = prior_informativo)
+```
+
+*PLM anual*
+```{r}
+# agregación de conteos mensuales a nivel anual y creación de SCDF
+library(dplyr)
+library(lubridate)  # para extraer el año de forma robusta
+
+# Agregar los casos mensuales a nivel anual
+capital_anual <- capital_scdf %>%
+  mutate(anio = year(as.Date(fecha))) %>%   # extraer el componente de año
+  group_by(anio) %>%                         # agrupar por año
+  summarise(casos_anuales = sum(values),      # sumar todos los casos del año
+            .groups = "drop")
+
+# VALUES 
+names(capital_anual)[2] <- "values"
+
+# CASE
+capital_anual$case<-"CDMX"
+
+# TIME 0t+1
+capital_anual$mt <- rep( 1: nrow( capital_anual )) # - 1
+
+# PHASE
+capital_anual$phase <-ifelse(capital_anual$anio >=2005, "B", "A")
+
+# Layout
+scdf_freq_anual<-as_scdf(capital_anual,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE)
+```
+
+```{r}
+# PLM frecuentista sobre conteos anuales (modelo W)
+plm(scdf_freq_anual,
+    #AR = 1,
+    model = "W",         #c("W", "H-M", "B&L-B"),    
+    #family = "gaussian",
+    trend = TRUE,
+    level = TRUE,
+    slope = TRUE,
+    contrast = "preceding",
+    contrast_level = "preceding",
+    contrast_slope = "preceding",
+    formula = NULL,
+    update = NULL,
+    na.action = na.omit,
+    r_squared = TRUE)
+```
+
+*BPLM anual*
+```{r}
+# BPLM sin priors sobre conteos anuales
+bplm(scdf_freq_anual)
+```
+
+*BPLM anual con prior*
+```{r}
+# priors informativos para conteos anuales
+# >> PARÁMETROS: k = 2, mu del PLM anual
+# priors definidos previamente
+# mu = vector de estimaciones puntuales del plm()
+# V = diagonal de varianzas (SE^2), infladas por factor k
+k <- 2  # factor de inflación: cuánto "aflojás" el prior
+
+prior_informativo <- list(
+  B = list(
+    mu = c(32.071, -0.357, 5.257, -0.156),
+    V = diag(k * c(3.202^2, 0.888^2, 4.459^2, 0.907^2))
+  )
+)
+
+
+bplm(scdf_freq_anual, 
+     prior = prior_informativo)
+```
+*Finaliza extra*
+
+---
+
+## Analisis por frecuencias: PLM-Poisson
+Tomaremos los datos de frecuencias absolutas originales del EDR, para corroborar el efecto de intervención global
+```{r}
+# prepara dataframe con fases A/B (corte 2005) para conteos
+freq_dia= copy(capital_scdf)
+
+# PHASE
+freq_dia$phase<-
+  case_when(
+    freq_dia$fecha < as.Date("2005-01-01") ~ "A",         
+      freq_dia$fecha > as.Date("2004-12-31") ~ "B")
+
+head(freq_dia)
+```
+
+### EDR mes
+```{r}
+# SCDF y PLM con familia Poisson (mensual)
+scdf_dia_freq<-as_scdf(freq_dia,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE)
+
+# modelo
+plm(scdf_dia_freq,
+    family = "poisson")
+```
+
+### EDR Anual
+
+```{r}
+# agregación de conteos mensuales a nivel anual y creación de SCDF
+library(dplyr)
+library(lubridate)  # para extraer el año de forma robusta
+
+# Agregar los casos mensuales a nivel anual
+capital_anual <- capital_scdf %>%
+  mutate(anio = year(as.Date(fecha))) %>% 
+  group_by(anio) %>%                         
+  summarise(casos_anuales = sum(values),     
+            .groups = "drop")
+
+# VALUES 
+names(capital_anual)[2] <- "values"
+
+# CASE
+capital_anual$case<-"CDMX"
+
+# TIME 0t+1
+capital_anual$mt <- rep( 1: nrow( capital_anual )) # - 1
+
+# PHASE
+capital_anual$phase <-ifelse(capital_anual$anio >=2005, "B", "A")
+
+# Layout
+scdf_freq_anual<-as_scdf(capital_anual,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE)
+```
+
+```{r}
+# PLM con familia Poisson sobre conteos anuales
+# >> PARÁMETRO: family = "poisson"
+# modelo
+plm(scdf_freq_anual,
+    family = "poisson")
+```
+
+
+
+# Extra: Supuesto 2004-2012
+
+Este apartado se hace conforme a la investigación encontrada en la web, aunque en realidad no se puede comprobar con los datos obtenidos. Por lo tanto, solo se hará como un ejercicio adcional.
+
+Supuesto: aunque en 2004 comenzaron las operaciones del Fondo, existe investigaciones que la cobertura se alcanzo de forma universal y progresiva hacia finales del 2012. Esto indicaría que la serie de tiempo tuvo tres fases: A-previo (98-2003), B-durante (2004-2012), C-después (2013-2021). En ese sentido, las evaluaciones de los efectos en pendiente y nivel serían con el criterio de una fase precedente.
+
+
+
+[Access to paediatric cancer care treatment in Mexico: Responding to health system challenges and opportunities. Health Policy and Planning, 35(3), 291–301](https://doi.org/10.1093/heapol/czz164)
+
+```{r}
+# dataframe con tres fases: A (<2004), B (2004–2012), C (≥2013)
+# >> PARÁMETROS DE CORTE: 2004 y 2013
+df_ts_0412<-copy(df_ts)
+
+# PHASE
+df_ts_0412$phase <-
+  ifelse(df_ts$ciclo >= "2013", "C",            #ultimo tramo
+                  ifelse(df_ts$ciclo >= "2004", "B", "A")) #durante + pre
+
+# SCDF
+scdf_0412<-as_scdf(df_ts_0412,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE)
+
+```
+
+## Analisis x TBM
+
+### PLM
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+plm(scdf_0412,
+    AR = 0,
+    model = "W",         #c("W", "H-M", "B&L-B"),
+    family = "gaussian",
+    trend = TRUE,
+    level = TRUE,
+    slope = TRUE,
+    contrast = "preceding",
+    contrast_level = "preceding",
+    contrast_slope = "preceding",
+    formula = NULL,
+    update = NULL,
+    na.action = na.omit,
+    r_squared = TRUE)
+```
+
+### BPLM
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+bplm(scdf_0412)
+```
+
+```{r}
+# modelo PLM frecuentista con contraste preceding
+# >> PARÁMETROS: AR = 0, model = "W", family = "gaussian"
+# priors definidos previamente
+# mu = vector de estimaciones puntuales del plm()
+# V = diagonal de varianzas (SE^2), infladas por factor k
+k <- 2  # factor de inflación: cuánto "aflojás" el prior
+
+prior_informativo <- list(
+  B = list(
+    mu = c(0.960, -0.220, 1.243, 0.570, 0.062, 0.079),
+    V = diag(k * c(0.690^2,0.228^2,1.063^2,0.864^2,0.259^2,0.147^2 ))
+  )
+)
+
+
+bplm(scdf_0412, 
+     prior = prior_informativo)
+```
+
+## Analisis x Frecuencia
+
+```{r}
+# prepara dataframe con tres fases (A/B/C) para conteos
+freq_dia= copy(capital_scdf)
+
+# PHASE
+freq_dia$phase<-
+  case_when(
+    freq_dia$fecha < as.Date("2005-01-01") ~ "A",         freq_dia$fecha >= as.Date("2005-01-01") & 
+      freq_dia$fecha < as.Date("2013-01-01") ~ "B",
+    freq_dia$fecha >= as.Date("2013-01-01") ~ "C")
+
+head(freq_dia)
+```
+
+```{r}
+# conversión a formato SCDF trifásico mensual
+scdf_dia_freq<-as_scdf(freq_dia,
+              cvar = "case",
+              dvar = "values",
+              pvar = "phase",
+              mvar = "mt",
+              phase_names = NULL,
+              sort_cases = FALSE)
+
+```
+
+### EDR dias
+```{r}
+# PLM con familia Poisson sobre conteos mensuales
+# >> PARÁMETRO: family = "poisson"
+plm(scdf_dia_freq,
+    family = "poisson")
+```
+
+### EDR annual
+
+```{r}
+# agregación anual con tres fases (A/B/C)
+library(dplyr)
+library(lubridate)
+
+# 1. Agregación Anual ----
+capital_anual <- capital_scdf %>%
+  mutate(anio = year(as.Date(fecha))) %>%
+  group_by(anio) %>%
+  summarise(values = sum(values, na.rm = TRUE), .groups = "drop")
+
+# 2. Creación de Variables para SCDF ----
+capital_anual <- capital_anual %>%
+  mutate(
+    case = "CDMX",
+    mt = row_number(),
+    phase = case_when(
+      anio < 2005              ~ "A",
+      anio >= 2005 & anio < 2013 ~ "B",
+      anio >= 2013             ~ "C",
+      TRUE                     ~ NA_character_
+    )
+  )
+
+# 3. Conversión a objeto SCDF ----
+scdf_freq_anual <- as_scdf(
+  capital_anual,
+  cvar = "case",
+  dvar = "values",
+  pvar = "phase",
+  mvar = "mt"
+)
+
+head(capital_anual)
+```
+
+```{r}
+# PLM con familia Poisson sobre conteos anuales
+# >> PARÁMETRO: family = "poisson"
+plm(scdf_freq_anual,
+    family = "poisson")
+```
+
+# BLOQUE 5: COSTO DE OPORTUNIDAD
+En este apartado se realiza el desarrollo del calculo de las formulas propuestas: 
